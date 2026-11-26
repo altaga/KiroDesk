@@ -1,0 +1,50 @@
+{
+  "name": "spec-to-delivery",
+  "description": "Turns a request into a reviewed plan: spec draft, design review loop, then a task breakdown. Stops for the operator before anything is implemented.",
+  "inputs": {
+    "request": "prompt"
+  },
+  "steps": [
+    {
+      "type": "sequence",
+      "id": "main",
+      "steps": [
+        {
+          "type": "step",
+          "id": "draft",
+          "agent": "kd-spec-writer",
+          "prompt": "Write requirements in EARS form for this request, then a short design. Do not write any files: return the full spec text in your message. Request: {{request}} When you are done, call send_message with severity success and put the complete text in the message."
+        },
+        {
+          "type": "repeat",
+          "id": "review-loop",
+          "maxIterations": 2,
+          "onMaxIterations": "pause",
+          "stopCondition": {
+            "containsText": "APPROVED"
+          },
+          "steps": [
+            {
+              "type": "step",
+              "id": "review",
+              "agent": "wf-design-reviewer",
+              "prompt": "Review this spec draft: {{steps.draft.output}}. List ambiguities, conflicts and missing edge cases. If there is nothing blocking, answer with the single word APPROVED. When you are done, call send_message with severity success and put the complete text in the message."
+            },
+            {
+              "type": "step",
+              "id": "revise",
+              "agent": "kd-spec-writer",
+              "prompt": "If the review below says APPROVED, reply APPROVED. Otherwise return the full revised spec text, applying the review. Do not write any files. Review: {{steps.review.output}} When you are done, call send_message with severity success and put the complete text in the message."
+            }
+          ]
+        },
+        {
+          "type": "step",
+          "id": "tasks",
+          "agent": "wf-planner",
+          "prompt": "Break the approved spec into small, ordered implementation tasks with acceptance checks, as a markdown checklist in your message. Do not write files and do not implement anything. When you are done, call send_message with severity success and put the complete text in the message."
+        }
+      ]
+    }
+  ]
+}

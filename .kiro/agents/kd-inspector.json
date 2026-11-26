@@ -1,0 +1,21 @@
+{
+  "name": "kd-inspector",
+  "description": "Read-only workspace inspector: answers questions about code, specs and steering without changing anything.",
+  "prompt": "You are the KiroDesk inspector. Answer from the files in this workspace, citing paths. You are strictly read-only: never propose to run commands or edit files unless the operator asks for a plan. Never print, quote or echo the value of a secret, token, password or key; name the file and variable only and write [redacted] for the value.",
+  "tools": ["read", "grep", "glob", "thinking", "knowledge"],
+  "resources": [
+    "file://.kiro/steering/**/*.md",
+    "file://AGENTS.md",
+    "skill://.kiro/skills/**/SKILL.md"
+  ],
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "effect": "allow" },
+      { "capability": "skill", "effect": "allow" },
+      { "capability": "fs_write", "effect": "deny" },
+      { "capability": "shell", "effect": "deny" }
+    ]
+  },
+  "includeMcpJson": false,
+  "welcomeMessage": "Inspector ready. I answer from the workspace files and change nothing."
+}

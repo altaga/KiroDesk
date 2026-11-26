@@ -1,0 +1,16 @@
+name = "kiro-desk-cloud"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kiro-desk"
+database_id = "c835d41d-7e7f-4e47-b787-2f75d36222fe"
+
+[[durable_objects.bindings]]
+name = "DEVICE_RELAY"
+class_name = "DeviceRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceRelay"]

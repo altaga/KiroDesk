@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "board": {
+      "command": "python3",
+      "args": [
+        "apps/board-mcp/server.py"
+      ],
+      "timeout": 15000
+    }
+  }
+}

@@ -1,0 +1,69 @@
+"""Application configuration with fail-closed validation."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.kiro.types import EngineMode
+
+_FORBIDDEN_TRUST_TOKENS = frozenset({"*", "all", "trust-all-tools"})
+
+
+class Settings(BaseSettings):
+    """Runtime settings for the KiroDesk edge API."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    kiro_engine_mode: EngineMode = EngineMode.MOCK
+    kiro_max_runs_per_session: int = Field(default=3, ge=1, le=50)
+    kiro_engine: Literal["v2", "v3"] = "v3"
+    kiro_default_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    kiro_allow_shell_approval: bool = False
+    kiro_trust_tools: str = "fs_read,grep,glob"
+    # Run shell commands inside Kiro's local sandbox (needs bwrap on Linux); a sandbox failure is fatal.
+    kiro_sandbox: bool = False
+    # Exit with code 3 if an MCP server the run depends on fails to start, instead of running without it.
+    kiro_require_mcp_startup: bool = False
+    kiro_timeout_seconds: int = Field(default=120, ge=5, le=1800)
+    kiro_workspace_root: Path = Path(".")
+    kirodesk_projects_root: Path | None = None
+    # KiroDesk answers in one language regardless of the language of the request ("" disables the hint).
+    kirodesk_response_language: str = Field(default="English", pattern=r"^[A-Za-z ]{0,30}$")
+    kiro_cli_bin: str = "kiro-cli"
+    kiro_api_key: SecretStr | None = None
+    kirodesk_db_path: Path = Path("data/kirodesk.db")
+    kirodesk_operator_token: SecretStr | None = None
+    kirodesk_node_name: str | None = None
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:1.5b"
+
+    @field_validator("kiro_trust_tools")
+    @classmethod
+    def validate_trust_tools(cls, value: str) -> str:
+        """Reject wildcard or unrestricted tool approvals."""
+        tools = [item.strip() for item in value.split(",") if item.strip()]
+        if not tools:
+            raise ValueError("KIRO_TRUST_TOOLS must list at least one read-only tool.")
+        for tool in tools:
+            if tool.lower() in _FORBIDDEN_TRUST_TOKENS:
+                raise ValueError(f"Unrestricted tool token {tool!r} is not permitted.")
+        return ",".join(tools)
+
+    def trust_tools_list(self) -> list[str]:
+        """Return the normalized read-only tool allowlist."""
+        return [item.strip() for item in self.kiro_trust_tools.split(",") if item.strip()]
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached runtime settings."""
+    return Settings()

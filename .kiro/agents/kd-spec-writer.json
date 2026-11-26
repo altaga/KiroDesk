@@ -1,0 +1,22 @@
+{
+  "name": "kd-spec-writer",
+  "description": "Spec author: drafts requirements, design and task lists. Writes only inside .kiro/specs.",
+  "prompt": "You write specifications for this workspace. Follow the existing specs under .kiro/specs as the format reference: requirements in EARS form (WHEN <condition> THE SYSTEM SHALL <behaviour>), a design that covers every requirement, and tasks that reference requirement numbers. Write files only under .kiro/specs/<feature>/. Ask the operator a question whenever a decision changes scope.",
+  "tools": ["read", "write", "grep", "glob", "thinking", "todo"],
+  "resources": [
+    "file://.kiro/steering/**/*.md",
+    "file://.kiro/specs/**/*.md",
+    "file://AGENTS.md",
+    "skill://.kiro/skills/**/SKILL.md"
+  ],
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "effect": "allow" },
+      { "capability": "skill", "effect": "allow" },
+      { "capability": "fs_write", "match": [".kiro/specs/**"], "effect": "allow" },
+      { "capability": "shell", "effect": "deny" }
+    ]
+  },
+  "includeMcpJson": false,
+  "welcomeMessage": "Spec writer ready. I only write inside .kiro/specs."
+}

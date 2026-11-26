@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64mm" height="64mm" viewBox="0 0 64 64" role="img" aria-label="KiroDesk 3D Print Mark">
+  <title>KiroDesk 3D Print Mark</title>
+  <!--
+    3D-print / CAD-ready Cockpit Grid mark (1 SVG unit = 1 mm).
+    4 closed paths, 41 vertices total, zero strokes, zero masks, zero Bezier splines.
+    Outer contours are clockwise; inner cutouts are counter-clockwise (valid under nonzero & evenodd).
+  -->
+  <g id="layer-base" fill="#1d4ed8">
+    <path id="base-tile" d="M 18 0 H 46 A 18 18 0 0 1 64 18 V 46 A 18 18 0 0 1 46 64 H 18 A 18 18 0 0 1 0 46 V 18 A 18 18 0 0 1 18 0 Z"/>
+  </g>
+  <g id="layer-panes" fill-rule="evenodd">
+    <path id="pane-rail" fill="#ffffff" d="M 16.5 14 H 19.5 A 3.5 3.5 0 0 1 23 17.5 V 46.5 A 3.5 3.5 0 0 1 19.5 50 H 16.5 A 3.5 3.5 0 0 1 13 46.5 V 17.5 A 3.5 3.5 0 0 1 16.5 14 Z"/>
+    <path id="pane-node" fill="#d8e6ff" d="M 30.5 14 H 47.5 A 3.5 3.5 0 0 1 51 17.5 V 26.5 A 3.5 3.5 0 0 1 47.5 30 H 30.5 A 3.5 3.5 0 0 1 27 26.5 V 17.5 A 3.5 3.5 0 0 1 30.5 14 Z M 44 19.4 A 2.6 2.6 0 1 0 44 24.6 A 2.6 2.6 0 1 0 44 19.4 Z"/>
+    <path id="pane-prompt" fill="#ffffff" d="M 30.5 34 H 47.5 A 3.5 3.5 0 0 1 51 37.5 V 46.5 A 3.5 3.5 0 0 1 47.5 50 H 30.5 A 3.5 3.5 0 0 1 27 46.5 V 37.5 A 3.5 3.5 0 0 1 30.5 34 Z M 36.705 37.291 A 1.4 1.4 0 0 0 35.295 39.709 L 39.222 42 L 35.295 44.291 A 1.4 1.4 0 0 0 36.705 46.709 L 42.705 43.209 A 1.4 1.4 0 0 0 42.705 40.791 Z"/>
+  </g>
+</svg>

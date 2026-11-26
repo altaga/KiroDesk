@@ -1,0 +1,44 @@
+# Local private rules (never commit)
+PrivateRules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+secrets.env
+.dev.vars
+
+# Kiro: local audit trail written by .kiro/hooks/audit.py
+.kiro/audit/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pyo
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Next.js / Cloudflare / Vercel
+node_modules/
+.next/
+dist/
+build/
+out/
+.wrangler/
+.vercel/
+.turbo/
+
+# Local runtime data and logs
+apps/api/data/
+logs/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local e2e environment: generated test credentials (never versioned)
+.e2e/

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "board": {
+      "command": "python3",
+      "args": ["${KIRODESK_BOARD_MCP}"],
+      "timeout": 15000
+    }
+  }
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=KiroDesk Outbound Board Relay Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/kiro-desk/apps/board-agent
+EnvironmentFile=/etc/kiro-desk/agent.env
+ExecStart=/opt/kiro-desk/.venv/bin/python /opt/kiro-desk/apps/board-agent/desk_agent.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

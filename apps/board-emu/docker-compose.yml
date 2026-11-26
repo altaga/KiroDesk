@@ -1,0 +1,17 @@
+services:
+  emu-node-1:
+    build:
+      context: ../..
+      dockerfile: apps/board-emu/Dockerfile
+    container_name: kirodesk-emu-node-1
+    ports:
+      - "8000:8000"
+    environment:
+      KIRO_ENGINE_MODE: ${KIRO_ENGINE_MODE:-mock}
+      KIRO_MAX_RUNS_PER_SESSION: ${KIRO_MAX_RUNS_PER_SESSION:-3}
+      KIRO_TRUST_TOOLS: ${KIRO_TRUST_TOOLS:-read,glob,grep}
+      KIRO_WORKSPACE_ROOT: /workspace
+      KIRODESK_OPERATOR_TOKEN: ${KIRODESK_OPERATOR_TOKEN:-dev-operator-token}
+      LOCAL_API_URL: http://127.0.0.1:8000
+      CLOUD_RELAY_URL: ${CLOUD_RELAY_URL:-}
+      DEVICE_TOKEN: ${DEVICE_TOKEN:-}

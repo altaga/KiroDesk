@@ -1,0 +1,41 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Block dangerous shell commands",
+      "description": "Second line of defence behind permissions.rules: denies destructive, privileged and secret-reading commands before they run.",
+      "trigger": "PreToolUse",
+      "matcher": "shell",
+      "action": { "type": "command", "command": "python3 .kiro/hooks/guard.py" },
+      "timeout": 10,
+      "enabled": true
+    },
+    {
+      "name": "Block writes to protected paths",
+      "description": "Denies writes to secrets, SSH/AWS config, hooks and Kiro settings.",
+      "trigger": "PreToolUse",
+      "matcher": "write",
+      "action": { "type": "command", "command": "python3 .kiro/hooks/guard.py" },
+      "timeout": 10,
+      "enabled": true
+    },
+    {
+      "name": "Audit trail",
+      "description": "Appends tool name, time and a masked summary to .kiro/audit/tools.jsonl (git-ignored).",
+      "trigger": "PostToolUse",
+      "matcher": "*",
+      "action": { "type": "command", "command": "python3 .kiro/hooks/audit.py" },
+      "timeout": 10,
+      "enabled": true
+    },
+    {
+      "name": "Secret scan on save",
+      "description": "Scans files the agent saved for credentials and feeds findings back so it fixes them.",
+      "trigger": "PostFileSave",
+      "matcher": "^apps/(api|cloud|web|board-agent|board-mcp)/.*\\.(py|ts|tsx|json|md|env.*)$",
+      "action": { "type": "command", "command": "python3 .kiro/hooks/secret_scan.py" },
+      "timeout": 20,
+      "enabled": true
+    }
+  ]
+}

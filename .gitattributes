@@ -1,0 +1,23 @@
+# Normalise text files to LF in the repository so the same checkout works on
+# Windows development machines and on Linux edge boards.
+* text=auto eol=lf
+
+# Shell scripts and systemd units must stay LF on the board.
+*.sh text eol=lf
+*.service text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.db binary
+*.sqlite binary

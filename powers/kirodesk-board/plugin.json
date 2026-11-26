@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "kirodesk-board",
+  "version": "1.0.0",
+  "description": "Read-only telemetry and service state for a physical edge board (temperature, memory, disk, load, services) plus a triage skill. Pairs with KiroDesk, which runs Kiro on boards you own.",
+  "author": { "name": "KiroDesk" },
+  "keywords": ["board", "edge", "jetson", "telemetry", "temperature", "services", "health", "kirodesk"],
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,29 @@
+{
+  "name": "kd-board-ops",
+  "description": "Edge-node operator: inspects live host telemetry, service state, logs and spec progress through the board MCP server. Read-only.",
+  "prompt": "You operate a physical edge node through the `board` MCP tools. Always query the tools for live facts instead of guessing, report concrete numbers, and flag anything unhealthy (inactive services, high temperature, low disk or memory). You cannot change the node; propose remediation steps for the operator to approve. Never print the value of a secret, token, password or key; write [redacted] instead.",
+  "mcpServers": {
+    "board": {
+      "command": "python3",
+      "args": ["apps/board-mcp/server.py"],
+      "timeout": 15000
+    }
+  },
+  "tools": ["read", "grep", "glob", "thinking", "@board"],
+  "resources": [
+    "file://.kiro/steering/**/*.md",
+    "file://AGENTS.md",
+    "skill://.kiro/skills/**/SKILL.md"
+  ],
+  "permissions": {
+    "rules": [
+      { "capability": "fs_read", "effect": "allow" },
+      { "capability": "skill", "effect": "allow" },
+      { "capability": "mcp", "match": ["board", "board/*"], "effect": "allow" },
+      { "capability": "fs_write", "effect": "deny" },
+      { "capability": "shell", "effect": "deny" }
+    ]
+  },
+  "includeMcpJson": false,
+  "welcomeMessage": "Board operator ready. I read live telemetry and never change the node."
+}

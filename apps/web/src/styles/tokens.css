@@ -1,0 +1,81 @@
+/* KiroDesk 3-tier design tokens (OKLCH + color-mix). Keep in sync with design-tokens.json. */
+:root {
+  /* Tier 1: primitives */
+  --p-neutral-1000: oklch(0.13 0.008 258);
+  --p-neutral-950: oklch(0.165 0.011 258);
+  --p-neutral-900: oklch(0.207 0.015 258);
+  --p-neutral-850: oklch(0.238 0.017 258);
+  --p-neutral-800: oklch(0.268 0.019 258);
+  --p-neutral-750: oklch(0.316 0.024 258);
+  --p-neutral-700: oklch(0.40 0.018 258);
+  --p-neutral-400: oklch(0.653 0.019 258);
+  --p-neutral-300: oklch(0.805 0.012 258);
+  --p-neutral-50: oklch(0.97 0.004 258);
+  --p-blue-100: oklch(0.92 0.04 258);
+  --p-blue-200: oklch(0.86 0.075 256);
+  --p-blue-300: oklch(0.75 0.145 256);
+  --p-blue-400: oklch(0.66 0.185 259);
+  --p-blue-500: oklch(0.515 0.215 263);
+  --p-blue-600: oklch(0.488 0.217 264);
+  --p-green-400: oklch(0.771 0.174 155);
+  --p-amber-400: oklch(0.86 0.165 97);
+  --p-crimson-400: oklch(0.656 0.217 19);
+  --p-crimson-200: oklch(0.89 0.06 20);
+
+  /* Tier 2: semantic aliases */
+  --bg-canvas: var(--p-neutral-1000);
+  --bg-surface: var(--p-neutral-900);
+  --bg-elevated: var(--p-neutral-850);
+  --bg-hover: var(--p-neutral-800);
+  --bg-rail: var(--p-neutral-950);
+  --bg-raised: color-mix(in oklch, var(--p-neutral-850) 82%, var(--p-blue-500) 4%);
+  --border-subtle: color-mix(in oklch, var(--p-neutral-750) 62%, transparent);
+  --shadow-tint: oklch(0.07 0.03 258 / 0.55);
+  --scrim: oklch(0.08 0.02 258 / 0.72);
+  --shadow-raised: 0 1px 0 color-mix(in oklch, var(--p-neutral-50) 4%, transparent) inset, 0 10px 30px -12px var(--shadow-tint);
+  --shadow-float: 0 1px 0 color-mix(in oklch, var(--p-neutral-50) 5%, transparent) inset, 0 24px 60px -18px var(--shadow-tint);
+  --aura: color-mix(in oklch, var(--p-blue-500) 26%, transparent);
+
+  --border-hairline: var(--p-neutral-750);
+  --border-strong: var(--p-neutral-700);
+  --border-accent: color-mix(in oklch, var(--p-blue-500) 55%, transparent);
+  --border-ok: color-mix(in oklch, var(--p-green-400) 40%, transparent);
+  --border-amber: color-mix(in oklch, var(--p-amber-400) 45%, transparent);
+  --border-crimson: color-mix(in oklch, var(--p-crimson-400) 45%, transparent);
+
+  --ink-primary: var(--p-neutral-50);
+  --ink-secondary: var(--p-neutral-300);
+  --ink-muted: var(--p-neutral-400);
+  --ink-on-accent: oklch(1 0 0);
+  --ink-danger-soft: var(--p-crimson-200);
+  --ink-link: var(--p-blue-400);
+  --ink-link-hover: var(--p-blue-300);
+  --accent-ink: var(--p-blue-300);
+  --accent-highlight: var(--p-blue-200);
+  --focus-ring: var(--p-blue-400);
+
+  --accent: var(--p-blue-500);
+  --accent-hover: var(--p-blue-600);
+  --accent-soft: color-mix(in oklch, var(--p-blue-500) 16%, transparent);
+  --ok: var(--p-green-400);
+  --ok-soft: color-mix(in oklch, var(--p-green-400) 14%, transparent);
+  --accent-amber: var(--p-amber-400);
+  --accent-amber-soft: color-mix(in oklch, var(--p-amber-400) 14%, transparent);
+  --accent-crimson: var(--p-crimson-400);
+  --accent-crimson-soft: color-mix(in oklch, var(--p-crimson-400) 14%, transparent);
+
+  /* Tier 3: geometry and typography (concentric radii: inner < base < outer) */
+  --radius-inner: 4px;
+  --radius: 6px;
+  --radius-outer: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-dm-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Brand mark colours (docs/BRAND.md). The static SVG assets in public/brand use the same values. */
+  --brand-tile: var(--p-blue-600);
+  --brand-glyph: oklch(1 0 0);
+  --brand-pane: var(--p-blue-100);
+}

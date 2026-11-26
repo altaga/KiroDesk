@@ -1,0 +1,40 @@
+{
+  "name": "board-health-review",
+  "description": "Two read-only specialists inspect a board and its workspace in parallel, then a lead merges their findings into one ranked report.",
+  "inputs": {
+    "focus": "string"
+  },
+  "steps": [
+    {
+      "type": "sequence",
+      "id": "main",
+      "steps": [
+        {
+          "type": "parallel",
+          "id": "inspect",
+          "joinPolicy": "allSettled",
+          "branches": [
+            {
+              "type": "step",
+              "id": "telemetry",
+              "agent": "kd-board-ops",
+              "prompt": "Check this board with the board tools: CPU/GPU temperature, memory, disk, load and every service state. Focus: {{focus}}. Report concrete numbers and mark anything unhealthy. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+            },
+            {
+              "type": "step",
+              "id": "workspace",
+              "agent": "kd-inspector",
+              "prompt": "Inspect this workspace read-only and report what changed recently, which specs have open tasks and anything that looks risky. Focus: {{focus}}. Cite file paths. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+            }
+          ]
+        },
+        {
+          "type": "step",
+          "id": "report",
+          "agent": "kd-inspector",
+          "prompt": "Merge the findings below into one short, ranked list (most urgent first) with a recommended next action for each item.\n\nBoard telemetry findings:\n{{steps.telemetry.output}}\n\nWorkspace inspection findings:\n{{steps.workspace.output}} When you are done, call send_message with severity success and put the complete report in the message text."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,533 @@
+"use client";
+
+import type {
+  ApprovalRecord,
+  KiroFilePayload,
+  KiroStatusData,
+  KiroWorkspaceTree,
+  NodeMetrics,
+  WorkspaceDirListing,
+  WorkspaceFileContent,
+} from "@kiro-desk/shared";
+import { FormEvent, type ReactNode, useState } from "react";
+
+import { CloseIcon } from "@/components/Icons";
+
+import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
+
+import type { UsageInfo } from "./types";
+
+export type InspectorTab = "chat" | "board" | "approvals" | "guide";
+
+export interface WorkflowRun {
+  workflowId: string;
+  workflowName?: string;
+  name?: string;
+  status?: string;
+  createdAt?: string;
+}
+
+export interface WorkflowDetail {
+  workflow_id: string;
+  workflow_name: string | null;
+  status: string | null;
+  inputs: Record<string, unknown>;
+  steps: Record<string, string>;
+}
+
+export interface ApprovalForm {
+  tool: string;
+  target: string;
+  reason: string;
+  notice: string | null;
+  onTool: (v: string) => void;
+  onTarget: (v: string) => void;
+  onReason: (v: string) => void;
+  onCreate: (e: FormEvent) => void;
+}
+
+interface Props {
+  tab: InspectorTab;
+  onTab: (tab: InspectorTab) => void;
+  onClose: () => void;
+  usage: UsageInfo | null;
+  chatCredits: number;
+  creditsSaved: number;
+  status: KiroStatusData | null;
+  context: Array<[string, string]>;
+  metrics: NodeMetrics | null;
+  workspaceTree: KiroWorkspaceTree | null;
+  selectedKiroFile: KiroFilePayload | null;
+  onInspectKiroFile: (path: string) => void;
+  onCloseKiroFile: () => void;
+  dirListing: WorkspaceDirListing | null;
+  onLoadDir: (path: string) => void;
+  parentDir: string;
+  openedFile: WorkspaceFileContent | null;
+  onOpenFile: (path: string) => void;
+  onCloseFile: () => void;
+  fileError: string | null;
+  approvals: ApprovalRecord[];
+  onDecision: (id: string, decision: "approved" | "rejected") => void;
+  approvalForm: ApprovalForm;
+  manage: ReactNode; // boards & projects management (owners)
+  specProgress: Array<{ name: string; done: number; total: number }>;
+  workflowRuns: WorkflowRun[];
+  workflowRunsAvailable: boolean;
+  workflowDetail: WorkflowDetail | null;
+  onOpenWorkflowRun: (id: string) => void;
+  onCloseWorkflowRun: () => void;
+  onRunWorkflow: (name: string, input: string) => void;
+  runDisabled: boolean;
+  onApplyCapability: (id: CapabilityId) => void;
+}
+
+function WorkflowsCard(p: Props) {
+  const recipes = (p.workspaceTree?.workflows ?? []).map((w) => ({ ...w, label: w.name.replace(/\.workflow\.(json|ya?ml)$/, "") }));
+  const [input, setInput] = useState("");
+  return (
+    <Card title="Workflows" aside={recipes.length ? `${recipes.length} recipes` : undefined}>
+      {recipes.length === 0 ? (
+        <p className="kd-empty-note">No workflows in this project. Add one under .kiro/workflows/.</p>
+      ) : (
+        <>
+          <label className="kd-form-inline">
+            <span>Input for the next run</span>
+            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Optional, e.g. focus on temperature" maxLength={500} />
+          </label>
+          <ul className="kd-recipes">
+            {recipes.map((r) => (
+              <li key={r.path}>
+                <code>{r.label}</code>
+                <button type="button" className="kd-btn kd-btn--primary" disabled={p.runDisabled} onClick={() => p.onRunWorkflow(r.label, input)}>
+                  Run
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {p.workflowRunsAvailable && p.workflowRuns.length > 0 && (
+        <div className="kd-tree-group">
+          <div className="kd-group-title">Recent runs</div>
+          <ul className="kd-runs">
+            {p.workflowRuns.slice(0, 8).map((run) => (
+              <li key={run.workflowId}>
+                <button type="button" onClick={() => p.onOpenWorkflowRun(run.workflowId)}>
+                  <span>{run.workflowName ?? run.name ?? run.workflowId}</span>
+                  <span data-status={run.status}>{run.status ?? "unknown"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {p.workflowDetail && (
+        <div className="kd-viewer">
+          <header>
+            <code>
+              {p.workflowDetail.workflow_name ?? p.workflowDetail.workflow_id} · {p.workflowDetail.status}
+            </code>
+            <button type="button" className="kd-link-btn" onClick={p.onCloseWorkflowRun}>
+              Close
+            </button>
+          </header>
+          {Object.keys(p.workflowDetail.steps).length === 0 ? (
+            <p className="kd-empty-note">This run captured no step output.</p>
+          ) : (
+            Object.entries(p.workflowDetail.steps).map(([step, text]) => (
+              <details key={step}>
+                <summary>{step}</summary>
+                <pre className="kd-code">{text || "(empty)"}</pre>
+              </details>
+            ))
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Card({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
+  return (
+    <section className="kd-card">
+      <header>
+        <h3>{title}</h3>
+        {aside ? <span>{aside}</span> : null}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="kd-row">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+function formatMb(mb: number): string {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+}
+
+function FileList({ title, items, selected, onPick }: { title: string; items: Array<{ name: string; path: string }>; selected?: string; onPick: (p: string) => void }) {
+  return (
+    <div className="kd-tree-group">
+      <div className="kd-group-title">
+        {title} ({items.length})
+      </div>
+      {items.length === 0 ? (
+        <p className="kd-empty-note">None yet.</p>
+      ) : (
+        <ul>
+          {items.map((item) => (
+            <li key={item.path}>
+              <button type="button" aria-current={selected === item.path ? "true" : undefined} onClick={() => onPick(item.path)}>
+                {item.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function Inspector(p: Props) {
+  const pendingCount = p.approvals.filter((a) => a.status === "pending").length;
+  const used = p.usage?.used ?? 0;
+  const limit = p.usage?.limit ?? null;
+  const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
+  const money = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
+
+  return (
+    <aside className="kd-inspector" aria-label="Details">
+      <div className="kd-inspector-head" role="tablist" aria-label="Details views">
+        {(
+          [
+            ["chat", "Chat"],
+            ["board", "Board"],
+            ["approvals", pendingCount ? `Approvals · ${pendingCount}` : "Approvals"],
+            ["guide", "Guide"],
+          ] as Array<[InspectorTab, string]>
+        ).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={p.tab === id} onClick={() => p.onTab(id)}>
+            {label}
+          </button>
+        ))}
+        <button type="button" className="kd-icon-btn kd-inspector-close" onClick={p.onClose} aria-label="Close details">
+          <CloseIcon />
+        </button>
+      </div>
+
+      <div className="kd-inspector-body" role="tabpanel">
+        {p.tab === "chat" && (
+          <>
+            <Card title="Usage" aside={limit ? `${money(used)} of ${limit} cr` : `${money(used)} cr this month`}>
+              {limit ? (
+                <div className="kd-meter" role="img" aria-label={`${pct.toFixed(0)}% of the monthly allowance used`}>
+                  <span style={{ inlineSize: `${pct}%` }} />
+                </div>
+              ) : (
+                <p className="kd-empty-note">Unlimited allowance.</p>
+              )}
+              <dl>
+                <Row label="This chat" value={`${money(p.chatCredits)} cr`} />
+                <Row label="Saved by routing" value={`${p.creditsSaved} cr`} />
+                <Row label="Engine" value={p.status?.mode ?? "unknown"} />
+                <Row label="Runs left in this chat" value={`${p.status?.session?.remaining ?? p.status?.max_runs_per_session ?? 0} of ${p.status?.max_runs_per_session ?? 0}`} />
+              </dl>
+            </Card>
+            <Card title="Context">
+              <dl>
+                {p.context.map(([k, v]) => (
+                  <Row key={k} label={k} value={v} />
+                ))}
+              </dl>
+            </Card>
+          </>
+        )}
+
+        {p.tab === "board" && (
+          <>
+            <Card title="Node" aside={p.metrics?.hostname}>
+              {!p.metrics ? (
+                <div className="kd-skeletons" aria-hidden="true">
+                  <span className="kd-skeleton" />
+                  <span className="kd-skeleton" />
+                </div>
+              ) : (
+                <>
+                  <div className="kd-kpi-grid">
+                    <div className="kd-kpi">
+                      <span className="kd-kpi-label">CPU</span>
+                      <strong className="kd-kpi-val">{p.metrics.cpu_count} cores</strong>
+                      <span className="kd-kpi-sub">
+                        {p.metrics.load_avg ? `load ${p.metrics.load_avg.map((v) => v.toFixed(2)).join(" / ")}` : p.metrics.architecture}
+                      </span>
+                    </div>
+
+                    <div className="kd-kpi" data-warn={p.metrics.memory && p.metrics.memory.used_pct >= 85 ? "true" : undefined}>
+                      <span className="kd-kpi-label">Memory</span>
+                      <strong className="kd-kpi-val">
+                        {p.metrics.memory ? `${p.metrics.memory.used_gb}/${p.metrics.memory.total_gb} GB` : "–"}
+                      </strong>
+                      <span className="kd-kpi-sub">
+                        {p.metrics.memory ? `${p.metrics.memory.used_pct}% used` : "unavailable"}
+                      </span>
+                      {p.metrics.memory && (
+                        <div className="kd-meter" aria-hidden="true">
+                          <span style={{ inlineSize: `${Math.min(100, p.metrics.memory.used_pct)}%` }} />
+                        </div>
+                      )}
+                    </div>
+
+                    {(() => {
+                      const diskPct =
+                        p.metrics.disk.used_pct ??
+                        (p.metrics.disk.total_gb ? Math.round((p.metrics.disk.used_gb / p.metrics.disk.total_gb) * 100) : 0);
+                      return (
+                        <div className="kd-kpi" data-warn={diskPct >= 90 ? "true" : undefined}>
+                          <span className="kd-kpi-label">Disk</span>
+                          <strong className="kd-kpi-val">{p.metrics.disk.free_gb} GB free</strong>
+                          <span className="kd-kpi-sub">
+                            {p.metrics.disk.used_gb}/{p.metrics.disk.total_gb} GB · {diskPct}%
+                          </span>
+                          <div className="kd-meter" aria-hidden="true">
+                            <span style={{ inlineSize: `${Math.min(100, diskPct)}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="kd-kpi" data-warn={p.metrics.temp_c != null && p.metrics.temp_c >= 75 ? "true" : undefined}>
+                      <span className="kd-kpi-label">
+                        {p.metrics.temp_c != null ? "Thermals" : p.metrics.uptime_seconds != null ? "Uptime" : "System"}
+                      </span>
+                      <strong className="kd-kpi-val">
+                        {p.metrics.temp_c != null
+                          ? `${p.metrics.temp_c}°C`
+                          : p.metrics.uptime_seconds != null
+                            ? formatUptime(p.metrics.uptime_seconds)
+                            : p.metrics.os}
+                      </strong>
+                      <span className="kd-kpi-sub">
+                        {p.metrics.uptime_seconds != null
+                          ? `up ${formatUptime(p.metrics.uptime_seconds)}`
+                          : `Python ${p.metrics.python_version}`}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="kd-node-meta">
+                    {p.metrics.os} ({p.metrics.architecture}) · Python {p.metrics.python_version}
+                  </p>
+                  {p.metrics.services && p.metrics.services.length > 0 && (
+                    <ul className="kd-service-list" aria-label="Services">
+                      {p.metrics.services.map((svc) => {
+                        const healthy = svc.active_state === "active";
+                        return (
+                          <li key={svc.name} className="kd-service-row">
+                            <span className="kd-service-name">
+                              <span className={`kd-status-dot${healthy ? " is-on" : " is-warn"}`} aria-hidden="true" />
+                              <span>{svc.name}</span>
+                            </span>
+                            <span className="kd-service-meta">
+                              <span>{svc.active_state}</span>
+                              {svc.memory_mb != null ? <span>{formatMb(svc.memory_mb)}</span> : null}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </>
+              )}
+            </Card>
+
+            {p.specProgress.length > 0 && (
+              <Card title="Spec progress" aside={`${p.specProgress.reduce((n, s) => n + s.done, 0)} of ${p.specProgress.reduce((n, s) => n + s.total, 0)} tasks`}>
+                <ul className="kd-progress-list">
+                  {p.specProgress.map((s) => (
+                    <li key={s.name}>
+                      <div className="kd-row">
+                        <dt>{s.name}</dt>
+                        <dd>
+                          {s.done}/{s.total}
+                        </dd>
+                      </div>
+                      <div className="kd-meter" role="img" aria-label={`${s.name}: ${s.done} of ${s.total} tasks done`}>
+                        <span style={{ inlineSize: `${s.total ? (s.done / s.total) * 100 : 0}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+
+            <WorkflowsCard {...p} />
+
+            <Card title=".kiro workspace">
+              {!p.workspaceTree ? (
+                <div className="kd-skeletons" aria-hidden="true">
+                  <span className="kd-skeleton" />
+                  <span className="kd-skeleton" />
+                  <span className="kd-skeleton" />
+                </div>
+              ) : (
+                <>
+                  <FileList title="Steering" items={p.workspaceTree.steering} selected={p.selectedKiroFile?.path} onPick={p.onInspectKiroFile} />
+                  {p.workspaceTree.specs.map((spec) => (
+                    <FileList key={spec.name} title={`Spec · ${spec.name}`} items={spec.files} selected={p.selectedKiroFile?.path} onPick={p.onInspectKiroFile} />
+                  ))}
+                  <FileList title="Hooks" items={p.workspaceTree.hooks} selected={p.selectedKiroFile?.path} onPick={p.onInspectKiroFile} />
+                  <FileList title="Skills" items={p.workspaceTree.skills ?? []} selected={p.selectedKiroFile?.path} onPick={p.onInspectKiroFile} />
+                  <div className="kd-tree-group">
+                    <div className="kd-group-title">Agents ({p.workspaceTree.agents?.length ?? 0})</div>
+                    <p className="kd-chips">{(p.workspaceTree.agents ?? []).map((a) => <code key={a.name}>{a.name}</code>)}</p>
+                  </div>
+                  <div className="kd-tree-group">
+                    <div className="kd-group-title">MCP servers ({p.workspaceTree.mcp_servers.length})</div>
+                    <p className="kd-chips">{p.workspaceTree.mcp_servers.map((s) => <code key={s.name}>{s.name}</code>)}</p>
+                  </div>
+                  {p.selectedKiroFile && (
+                    <div className="kd-viewer">
+                      <header>
+                        <code>.kiro/{p.selectedKiroFile.path}</code>
+                        <button type="button" className="kd-link-btn" onClick={p.onCloseKiroFile}>
+                          Close
+                        </button>
+                      </header>
+                      <pre className="kd-code">{p.selectedKiroFile.content}</pre>
+                    </div>
+                  )}
+                </>
+              )}
+            </Card>
+
+            <Card title="Files" aside={`/${p.dirListing?.path ?? "."}`}>
+              {p.fileError && <p className="kd-error" role="alert">{p.fileError}</p>}
+              <div className="kd-tree-group">
+                <button type="button" className="kd-link-btn" disabled={!p.dirListing || p.dirListing.path === "."} onClick={() => p.onLoadDir(p.parentDir)}>
+                  ↑ Up
+                </button>
+                <ul>
+                  {(p.dirListing?.entries ?? []).map((entry) => (
+                    <li key={entry.path}>
+                      <button type="button" onClick={() => (entry.type === "dir" ? p.onLoadDir(entry.path) : p.onOpenFile(entry.path))}>
+                        {entry.type === "dir" ? `${entry.name}/` : entry.name}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {p.openedFile && (
+                <div className="kd-viewer">
+                  <header>
+                    <code>{p.openedFile.path}</code>
+                    <button type="button" className="kd-link-btn" onClick={p.onCloseFile}>
+                      Close
+                    </button>
+                  </header>
+                  <pre className="kd-code">{p.openedFile.content}</pre>
+                </div>
+              )}
+            </Card>
+
+            {p.manage}
+          </>
+        )}
+
+        {p.tab === "guide" && (
+          <>
+            <Card title="Quick actions">
+              <CapabilityCards compact disabled={p.runDisabled} onApply={p.onApplyCapability} />
+            </Card>
+            <Card title="Glossary">
+              <Glossary />
+            </Card>
+            <Card title="Shortcuts">
+              <dl>
+                <Row label="New chat" value="Ctrl Shift O" />
+                <Row label="Search chats" value="Ctrl K" />
+                <Row label="Send / new line" value="Enter / Shift Enter" />
+                <Row label="Stop a run" value="Esc" />
+              </dl>
+            </Card>
+          </>
+        )}
+
+        {p.tab === "approvals" && (
+          <>
+            <Card title="Queue" aside={pendingCount ? `${pendingCount} pending` : "clear"}>
+              {p.approvals.length === 0 ? (
+                <p className="kd-empty-note">No pending approvals.</p>
+              ) : (
+                <ul className="kd-approvals">
+                  {p.approvals.map((item) => (
+                    <li key={item.id}>
+                      <div className="kd-approval-head">
+                        <code>{item.tool}</code>
+                        <span data-status={item.status}>{item.status}</span>
+                      </div>
+                      <code className="kd-approval-target">{item.target}</code>
+                      <p>{item.reason}</p>
+                      {item.status === "pending" && (
+                        <div className="kd-decision-actions">
+                          <button type="button" className="kd-btn kd-btn--primary" onClick={() => p.onDecision(item.id, "approved")}>
+                            Approve
+                          </button>
+                          <button type="button" className="kd-btn" onClick={() => p.onDecision(item.id, "rejected")}>
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            <Card title="Guardrail check">
+              <details className="kd-advanced">
+                <summary>Manual check</summary>
+              <form className="kd-form" onSubmit={p.approvalForm.onCreate}>
+                <label>
+                  Tool
+                  <select value={p.approvalForm.tool} onChange={(e) => p.approvalForm.onTool(e.target.value)}>
+                    {["patch", "run", "install", "read"].map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Target or command
+                  <input value={p.approvalForm.target} onChange={(e) => p.approvalForm.onTarget(e.target.value)} />
+                </label>
+                <label>
+                  Reason
+                  <input value={p.approvalForm.reason} onChange={(e) => p.approvalForm.onReason(e.target.value)} />
+                </label>
+                {p.approvalForm.notice && <p className="kd-error" role="alert">{p.approvalForm.notice}</p>}
+                <button type="submit" className="kd-btn">
+                  Request check
+                </button>
+              </form>
+              </details>
+            </Card>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,363 @@
+{
+  "$description": "KiroDesk W3C DTCG 2025.10 3-tier perceptual OKLCH design tokens (obsidian-slate dark theme with cobalt blue accent).",
+  "primitive": {
+    "color": {
+      "neutral": {
+        "1000": {
+          "$type": "color",
+          "$value": "oklch(0.13 0.008 258)",
+          "$description": "Near-black obsidian-slate canvas"
+        },
+        "950": {
+          "$type": "color",
+          "$value": "oklch(0.165 0.011 258)",
+          "$description": "Sidebar rail, between canvas and surface"
+        },
+        "900": {
+          "$type": "color",
+          "$value": "oklch(0.207 0.015 258)",
+          "$description": "Rails, topbar and cards"
+        },
+        "850": {
+          "$type": "color",
+          "$value": "oklch(0.238 0.017 258)",
+          "$description": "Controls and pills"
+        },
+        "800": {
+          "$type": "color",
+          "$value": "oklch(0.268 0.019 258)",
+          "$description": "Hover surface"
+        },
+        "750": {
+          "$type": "color",
+          "$value": "oklch(0.316 0.024 258)",
+          "$description": "Hairline dividers"
+        },
+        "700": {
+          "$type": "color",
+          "$value": "oklch(0.40 0.018 258)",
+          "$description": "Interactive control borders"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "oklch(0.653 0.019 258)",
+          "$description": "Labels and metadata"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "oklch(0.805 0.012 258)",
+          "$description": "Secondary copy"
+        },
+        "50": {
+          "$type": "color",
+          "$value": "oklch(0.97 0.004 258)",
+          "$description": "Primary ink"
+        }
+      },
+      "blue": {
+        "100": {
+          "$type": "color",
+          "$value": "oklch(0.92 0.04 258)",
+          "$description": "Pale cobalt secondary brand pane"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "oklch(0.86 0.075 256)",
+          "$description": "Light cobalt highlight and inline code"
+        },
+        "300": {
+          "$type": "color",
+          "$value": "oklch(0.75 0.145 256)",
+          "$description": "Icon accents and link hover"
+        },
+        "400": {
+          "$type": "color",
+          "$value": "oklch(0.66 0.185 259)",
+          "$description": "Links and focus ring on dark surfaces"
+        },
+        "500": {
+          "$type": "color",
+          "$value": "oklch(0.515 0.215 263)",
+          "$description": "Primary accent / CTA fill (~5.9:1 with white)"
+        },
+        "600": {
+          "$type": "color",
+          "$value": "oklch(0.488 0.217 264)",
+          "$description": "Flat cobalt brand tile and hover CTA (6.7:1 with white)"
+        }
+      },
+      "green": {
+        "400": {
+          "$type": "color",
+          "$value": "oklch(0.771 0.174 155)",
+          "$description": "Success and online status"
+        }
+      },
+      "amber": {
+        "400": {
+          "$type": "color",
+          "$value": "oklch(0.86 0.165 97)",
+          "$description": "Human-in-the-loop attention"
+        }
+      },
+      "crimson": {
+        "400": {
+          "$type": "color",
+          "$value": "oklch(0.656 0.217 19)",
+          "$description": "Failure and destructive actions"
+        },
+        "200": {
+          "$type": "color",
+          "$value": "oklch(0.89 0.06 20)",
+          "$description": "Readable alert ink on tinted backgrounds"
+        }
+      }
+    },
+    "radius": {
+      "sm": {
+        "$type": "dimension",
+        "$value": "4px",
+        "$description": "Inner nested control radius"
+      },
+      "md": {
+        "$type": "dimension",
+        "$value": "6px",
+        "$description": "Base control radius"
+      },
+      "lg": {
+        "$type": "dimension",
+        "$value": "10px",
+        "$description": "Outer container radius (concentric with sm/md)"
+      }
+    },
+    "fontFamily": {
+      "sans": {
+        "$type": "fontFamily",
+        "$value": "\"Inter\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif",
+        "$description": "UI prose"
+      },
+      "display": {
+        "$type": "fontFamily",
+        "$value": "\"DM Mono\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+        "$description": "Brand, headings, telemetry labels"
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": "ui-monospace, \"JetBrains Mono\", SFMono-Regular, Menlo, Consolas, monospace",
+        "$description": "Code and paths"
+      }
+    }
+  },
+  "semantic": {
+    "surface": {
+      "canvas": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.1000}",
+        "$description": "Root application backdrop"
+      },
+      "base": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.900}",
+        "$description": "Rails, topbar and cards"
+      },
+      "elevated": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.850}",
+        "$description": "Controls and pills"
+      },
+      "hover": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.800}",
+        "$description": "Interactive hover background"
+      }
+    },
+    "border": {
+      "hairline": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.750}",
+        "$description": "1px structural divider"
+      },
+      "strong": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.700}",
+        "$description": "Interactive control border"
+      },
+      "accent": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.blue.500} 55%, transparent)",
+        "$description": "Selected/active hairline"
+      },
+      "ok": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.green.400} 40%, transparent)",
+        "$description": "Success hairline"
+      },
+      "warning": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.amber.400} 45%, transparent)",
+        "$description": "Approval gate highlight"
+      },
+      "danger": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.crimson.400} 45%, transparent)",
+        "$description": "Error border"
+      }
+    },
+    "ink": {
+      "primary": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.50}",
+        "$description": "Primary readable ink"
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.300}",
+        "$description": "Supporting copy"
+      },
+      "muted": {
+        "$type": "color",
+        "$value": "{primitive.color.neutral.400}",
+        "$description": "Labels and metadata"
+      },
+      "onAccent": {
+        "$type": "color",
+        "$value": "oklch(1 0 0)",
+        "$description": "Ink on accent fills"
+      },
+      "dangerSoft": {
+        "$type": "color",
+        "$value": "{primitive.color.crimson.200}",
+        "$description": "Alert text on tinted crimson"
+      },
+      "link": {
+        "$type": "color",
+        "$value": "{primitive.color.blue.400}",
+        "$description": "Links on dark surfaces"
+      },
+      "linkHover": {
+        "$type": "color",
+        "$value": "{primitive.color.blue.300}",
+        "$description": "Link hover"
+      },
+      "accentHighlight": {
+        "$type": "color",
+        "$value": "{primitive.color.blue.200}",
+        "$description": "Light cobalt highlight text"
+      }
+    },
+    "accent": {
+      "primary": {
+        "$type": "color",
+        "$value": "{primitive.color.blue.500}",
+        "$description": "Brand accent and primary CTA"
+      },
+      "primaryHover": {
+        "$type": "color",
+        "$value": "{primitive.color.blue.600}",
+        "$description": "Accent hover/pressed"
+      },
+      "primarySoft": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.blue.500} 16%, transparent)",
+        "$description": "Soft accent tint"
+      }
+    },
+    "status": {
+      "ok": {
+        "$type": "color",
+        "$value": "{primitive.color.green.400}",
+        "$description": "Success / online"
+      },
+      "okSoft": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.green.400} 14%, transparent)",
+        "$description": "Soft success tint"
+      },
+      "warning": {
+        "$type": "color",
+        "$value": "{primitive.color.amber.400}",
+        "$description": "Attention accent"
+      },
+      "warningSoft": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.amber.400} 14%, transparent)",
+        "$description": "Soft attention tint"
+      },
+      "danger": {
+        "$type": "color",
+        "$value": "{primitive.color.crimson.400}",
+        "$description": "Danger accent"
+      },
+      "dangerSoft": {
+        "$type": "color",
+        "$value": "color-mix(in oklch, {primitive.color.crimson.400} 14%, transparent)",
+        "$description": "Soft danger tint"
+      }
+    }
+  },
+  "component": {
+    "button": {
+      "radius": {
+        "$type": "dimension",
+        "$value": "{primitive.radius.md}",
+        "$description": "Standard button radius"
+      },
+      "primaryBg": {
+        "$type": "color",
+        "$value": "{semantic.accent.primary}",
+        "$description": "Primary button background"
+      },
+      "primaryBgHover": {
+        "$type": "color",
+        "$value": "{semantic.accent.primaryHover}",
+        "$description": "Primary button hover"
+      },
+      "primaryInk": {
+        "$type": "color",
+        "$value": "{semantic.ink.onAccent}",
+        "$description": "Primary button ink"
+      }
+    },
+    "segmented": {
+      "outerRadius": {
+        "$type": "dimension",
+        "$value": "{primitive.radius.lg}",
+        "$description": "Segmented track radius"
+      },
+      "innerRadius": {
+        "$type": "dimension",
+        "$value": "{primitive.radius.sm}",
+        "$description": "Segmented option radius"
+      }
+    },
+    "rail": {
+      "border": {
+        "$type": "color",
+        "$value": "{semantic.border.hairline}",
+        "$description": "Divider between rails"
+      }
+    }
+  },
+  "brand": {
+    "tile": {
+      "$type": "color",
+      "$value": "{primitive.color.blue.600}",
+      "$description": "Flat cobalt brand tile (Cockpit Grid), no gradient"
+    },
+    "glyph": {
+      "$type": "color",
+      "$value": "oklch(1 0 0)",
+      "$description": "White cockpit rail and command pane"
+    },
+    "pane": {
+      "$type": "color",
+      "$value": "{primitive.color.blue.100}",
+      "$description": "Pale cobalt edge-node status pane"
+    },
+    "chrome": {
+      "$type": "color",
+      "$value": "#0b0d12",
+      "$description": "sRGB twin of --bg-canvas for browser chrome (theme-color, web app manifest)"
+    }
+  }
+}
