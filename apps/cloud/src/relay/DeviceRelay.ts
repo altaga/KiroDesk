@@ -36,11 +36,21 @@ const HEADERS_TIMEOUT_MS = 90_000;
 const STREAM_IDLE_TIMEOUT_MS = 120_000;
 const encoder = new TextEncoder();
 
+/**
+ * One relay per board. The agent socket uses the WebSocket Hibernation API, so an idle board
+ * costs no Durable Object duration: the runtime answers protocol pings itself and the object is
+ * evicted between requests. The agent socket is recovered with `ctx.getWebSockets()` after a wake.
+ *
+ * `pending` stays in memory on purpose. It only holds entries while a proxied request is in
+ * flight, and each entry keeps an armed timer, which prevents hibernation until it completes.
+ */
 export class DeviceRelay implements DurableObject {
-  private activeSocket: WebSocket | null = null;
+  private readonly ctx: DurableObjectState;
   private pending = new Map<string, PendingRequest>();
 
-  constructor(_state: DurableObjectState) {}
+  constructor(state: DurableObjectState) {
+    this.ctx = state;
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -50,8 +60,7 @@ export class DeviceRelay implements DurableObject {
       return this.handleAgentConnect(request, requestId);
     }
     if (url.pathname === "/status" && request.method === "GET") {
-      const socket = this.activeSocket;
-      return Response.json({ connected: socket !== null && socket.readyState === WebSocket.OPEN });
+      return Response.json({ connected: this.agentSocket() !== null });
     }
     if (url.pathname === "/proxy" && request.method === "POST") {
       return this.handleProxy(request, requestId);
@@ -59,88 +68,106 @@ export class DeviceRelay implements DurableObject {
     return jsonError("NOT_FOUND", "Unknown relay endpoint.", requestId, 404);
   }
 
+  /** The newest open agent socket, or null when the board is offline. */
+  private agentSocket(): WebSocket | null {
+    const open = this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
+    return open.length > 0 ? open[open.length - 1] : null;
+  }
+
   private handleAgentConnect(request: Request, requestId: string): Response {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return jsonError("UPGRADE_REQUIRED", "WebSocket upgrade required.", requestId, 426);
     }
 
-    const pair = new WebSocketPair();
-    const client = pair[0];
-    const server = pair[1];
-    server.accept();
-
-    if (this.activeSocket) {
-      try {
-        this.activeSocket.close(1000, "Replaced by newer agent connection");
-      } catch {
-        // Ignore stale socket close error
+    const existing = this.ctx.getWebSockets();
+    if (existing.length > 0) {
+      for (const old of existing) {
+        try {
+          old.close(1000, "Replaced by newer agent connection");
+        } catch {
+          // Ignore stale socket close error
+        }
       }
       this.rejectAllPending("Agent socket replaced");
     }
 
-    this.activeSocket = server;
-
-    server.addEventListener("message", (event) => {
-      if (typeof event.data !== "string") {
-        return;
-      }
-      try {
-        const parsed = JSON.parse(event.data) as ProxyFrameResponse;
-        if (!parsed.id) {
-          return;
-        }
-        const entry = this.pending.get(parsed.id);
-        if (!entry) {
-          return;
-        }
-
-        if (parsed.stream === true) {
-          // Header frame of a streamed response: hand the caller a readable body right away.
-          const pipe = new TransformStream<Uint8Array, Uint8Array>();
-          entry.writer = pipe.writable.getWriter();
-          this.armTimer(parsed.id, entry, STREAM_IDLE_TIMEOUT_MS);
-          entry.resolve(parsed, pipe.readable);
-          return;
-        }
-
-        if (entry.writer) {
-          if (typeof parsed.chunk === "string") {
-            this.armTimer(parsed.id, entry, STREAM_IDLE_TIMEOUT_MS);
-            void entry.writer.write(encoder.encode(parsed.chunk)).catch(() => undefined);
-          } else if (parsed.end === true) {
-            clearTimeout(entry.timer);
-            this.pending.delete(parsed.id);
-            void (parsed.error ? entry.writer.abort(new Error(parsed.error)) : entry.writer.close()).catch(
-              () => undefined,
-            );
-          }
-          return;
-        }
-
-        clearTimeout(entry.timer);
-        this.pending.delete(parsed.id);
-        entry.resolve(parsed);
-      } catch {
-        // Ignore malformed agent message frames
-      }
-    });
-
-    const cleanup = () => {
-      if (this.activeSocket === server) {
-        this.activeSocket = null;
-      }
-      this.rejectAllPending("Agent disconnected");
-    };
-
-    server.addEventListener("close", cleanup);
-    server.addEventListener("error", cleanup);
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.ctx.acceptWebSocket(server);
 
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  async webSocketMessage(_ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message !== "string") {
+      return;
+    }
+    try {
+      this.handleAgentFrame(JSON.parse(message) as ProxyFrameResponse);
+    } catch {
+      // Ignore malformed agent message frames
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, _code: number, _reason: string, _wasClean: boolean): Promise<void> {
+    this.onAgentGone(ws, "Agent disconnected");
+  }
+
+  async webSocketError(ws: WebSocket, _error: unknown): Promise<void> {
+    this.onAgentGone(ws, "Agent disconnected");
+  }
+
+  /** Fail in-flight requests only when the closing socket was the last one (not a replaced one). */
+  private onAgentGone(ws: WebSocket, reason: string): void {
+    const othersOpen = this.ctx
+      .getWebSockets()
+      .some((other) => other !== ws && other.readyState === WebSocket.OPEN);
+    if (!othersOpen) {
+      this.rejectAllPending(reason);
+    }
+  }
+
+  private handleAgentFrame(parsed: ProxyFrameResponse): void {
+    if (!parsed.id) {
+      return;
+    }
+    const entry = this.pending.get(parsed.id);
+    if (!entry) {
+      return;
+    }
+
+    if (parsed.stream === true) {
+      // Header frame of a streamed response: hand the caller a readable body right away.
+      const pipe = new TransformStream<Uint8Array, Uint8Array>();
+      entry.writer = pipe.writable.getWriter();
+      this.armTimer(parsed.id, entry, STREAM_IDLE_TIMEOUT_MS);
+      entry.resolve(parsed, pipe.readable);
+      return;
+    }
+
+    if (entry.writer) {
+      if (typeof parsed.chunk === "string") {
+        this.armTimer(parsed.id, entry, STREAM_IDLE_TIMEOUT_MS);
+        void entry.writer.write(encoder.encode(parsed.chunk)).catch(() => undefined);
+      } else if (parsed.end === true) {
+        clearTimeout(entry.timer);
+        this.pending.delete(parsed.id);
+        void (parsed.error ? entry.writer.abort(new Error(parsed.error)) : entry.writer.close()).catch(
+          () => undefined,
+        );
+      }
+      return;
+    }
+
+    clearTimeout(entry.timer);
+    this.pending.delete(parsed.id);
+    entry.resolve(parsed);
+  }
+
   private async handleProxy(request: Request, requestId: string): Promise<Response> {
-    const socket = this.activeSocket;
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
+    const socket = this.agentSocket();
+    if (!socket) {
       return jsonError(
         "DEVICE_OFFLINE",
         "Target node is not connected to the relay.",
