@@ -12,6 +12,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.kiro.types import EngineMode
 
 _FORBIDDEN_TRUST_TOKENS = frozenset({"*", "all", "trust-all-tools"})
+# Write and shell access is only ever granted per action, after the operator approves it.
+_MUTATING_TRUST_TOKENS = frozenset({"write", "fs_write", "shell", "execute_bash", "bash", "use_aws"})
 
 
 class Settings(BaseSettings):
@@ -54,8 +56,13 @@ class Settings(BaseSettings):
         if not tools:
             raise ValueError("KIRO_TRUST_TOOLS must list at least one read-only tool.")
         for tool in tools:
-            if tool.lower() in _FORBIDDEN_TRUST_TOKENS:
+            lowered = tool.lower()
+            if lowered in _FORBIDDEN_TRUST_TOKENS or tool.startswith("-") or "*" in tool or "?" in tool:
                 raise ValueError(f"Unrestricted tool token {tool!r} is not permitted.")
+            if lowered in _MUTATING_TRUST_TOKENS:
+                raise ValueError(
+                    f"Tool {tool!r} can change the board; it is approved per action, never trusted by default."
+                )
         return ",".join(tools)
 
     def trust_tools_list(self) -> list[str]:

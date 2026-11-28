@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { createHash, randomBytes, scrypt, type ScryptOptions } from "node:crypto";
 import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
 
@@ -9,8 +9,10 @@ import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, type SessionUser } from "@/lib
 /**
  * Account/session layer for the cockpit BFF.
  *
- * - Passwords: scrypt (N=2^15, r=8, p=1) computed here; only the encoded hash is stored in D1.
- * - Sessions: 256-bit opaque token in a `__Host-` cookie; the account service stores only its SHA-256.
+ * - Passwords: scrypt (N=2^15, r=8, p=1). The BFF derives the key; the account service (Worker)
+ *   compares it and stores only a SHA-256 of it. No password hash is ever sent to the BFF.
+ * - Sessions: 256-bit opaque token in a `__Host-` cookie. The Worker stores only its SHA-256 and
+ *   identifies the account from it on every user-scoped call (`X-KD-Session`).
  * - Fail closed: any failure of the account service denies access, never grants a fallback identity.
  */
 
@@ -39,6 +41,7 @@ function scryptAsync(password: string, salt: Buffer, keylen: number, options: Sc
   });
 }
 
+/** Encoded hash for a new password: scrypt$N$r$p$salt$derivedKey (the Worker stores a digest of it). */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const derived = await scryptAsync(password, salt, SCRYPT_KEYLEN, {
@@ -50,27 +53,24 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString("base64url")}$${derived.toString("base64url")}`;
 }
 
-export async function verifyPassword(password: string, encoded: string): Promise<boolean> {
-  const parts = encoded.split("$");
-  if (parts.length !== 6 || parts[0] !== "scrypt") return false;
-  const n = Number(parts[1]);
-  const r = Number(parts[2]);
-  const p = Number(parts[3]);
-  if (![n, r, p].every(Number.isInteger) || n < 1024 || n > SCRYPT_MAX_N || r < 1 || r > 16 || p < 1 || p > 4) {
-    return false;
-  }
-  const salt = Buffer.from(parts[4], "base64url");
-  const expected = Buffer.from(parts[5], "base64url");
-  if (salt.length < 8 || expected.length < 16) return false;
-  const derived = await scryptAsync(password, salt, expected.length, { N: n, r, p, maxmem: SCRYPT_MAXMEM });
-  return derived.length === expected.length && timingSafeEqual(derived, expected);
+export interface Kdf {
+  n: number;
+  r: number;
+  p: number;
+  salt: string;
+  keylen: number;
 }
 
-let dummyHash: Promise<string> | null = null;
-/** Burn equivalent CPU for unknown accounts so login timing does not reveal which emails exist. */
-export function verifyAgainstDummy(password: string): Promise<boolean> {
-  dummyHash ??= hashPassword("kirodesk-dummy-password-for-timing");
-  return dummyHash.then((hash) => verifyPassword(password, hash));
+/** Derive the login proof for the parameters the Worker returned. Returns null if they are unsafe. */
+export async function deriveProof(password: string, kdf: Kdf | null | undefined): Promise<string | null> {
+  if (!kdf) return null;
+  const { n, r, p, salt, keylen } = kdf;
+  if (![n, r, p, keylen].every(Number.isInteger) || n < 1024 || n > SCRYPT_MAX_N || r < 1 || r > 16 || p < 1 || p > 4) {
+    return null;
+  }
+  if (keylen < 16 || keylen > 128 || typeof salt !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(salt)) return null;
+  const derived = await scryptAsync(password, Buffer.from(salt, "base64url"), keylen, { N: n, r, p, maxmem: SCRYPT_MAXMEM });
+  return derived.toString("base64url");
 }
 
 export function normalizeEmail(value: unknown): string | null {
@@ -117,17 +117,26 @@ function authBase(): { origin: URL; token: string } {
   return { origin, token };
 }
 
+/** Origin and service token of the account service, for the board proxy. */
+export function accountService(): { origin: URL; token: string } {
+  return authBase();
+}
+
 export interface AuthResponse<T = Record<string, unknown>> {
   status: number;
   data: T | null;
   code: string | null;
 }
 
-/** Call the internal account service (Worker). Network failures and 5xx raise AuthBackendError. */
+/**
+ * Call the internal account service (Worker). Pass the raw session token for user-scoped routes:
+ * the Worker identifies the account from it. Network failures and 5xx raise AuthBackendError.
+ */
 export async function authCall<T = Record<string, unknown>>(
   path: string,
   body?: Record<string, unknown>,
   method: "GET" | "POST" = "POST",
+  session?: string | null,
 ): Promise<AuthResponse<T>> {
   const { origin, token } = authBase();
   let res: Response;
@@ -136,6 +145,7 @@ export async function authCall<T = Record<string, unknown>>(
       method,
       headers: {
         authorization: `Bearer ${token}`,
+        ...(session ? { "x-kd-session": session } : {}),
         ...(body ? { "content-type": "application/json" } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -203,20 +213,20 @@ export async function accountsBootstrapped(): Promise<boolean | null> {
   }
 }
 
-/** Create a server-side session for `userId` and attach the cookie to `response`. */
-export async function startSession(
-  request: NextRequest,
-  response: NextResponse,
-  userId: string,
-): Promise<void> {
+/** A fresh session token and the fields the Worker stores with it (it never sees the raw token). */
+export function newSession(request: NextRequest): { token: string; fields: Record<string, string> } {
   const token = randomBytes(32).toString("base64url");
-  const res = await authCall("/v1/auth/sessions", {
-    user_id: userId,
-    token_hash: sha256Hex(token),
-    user_agent: (request.headers.get("user-agent") ?? "").slice(0, 200),
-    ip_hash: clientKey(request),
-  });
-  if (res.status !== 201) throw new AuthBackendError("Could not start a session.");
+  return {
+    token,
+    fields: {
+      token_hash: sha256Hex(token),
+      user_agent: (request.headers.get("user-agent") ?? "").slice(0, 200),
+      ip_hash: clientKey(request),
+    },
+  };
+}
+
+export function setSessionCookie(response: NextResponse, token: string): void {
   response.cookies.set({
     name: SESSION_COOKIE,
     value: token,

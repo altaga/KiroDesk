@@ -1,0 +1,30 @@
+# Security hardening: tasks
+
+- [x] 1. Edge engine mode ceiling (R1)
+  - [x] 1.1 `resolve_mode` rejects `kiro_cli` on a `local` board with `KIRO_MODE_FORBIDDEN`
+  - [x] 1.2 Tests: forbidden upgrade, allowed downgrade
+- [x] 2. Edge approval grants (R2)
+  - [x] 2.1 `app/kiro/grants.py` store with issue and consume, 30 min TTL, single use
+  - [x] 2.2 Runner issues a grant on a gated tool approval and returns `approval_id`
+  - [x] 2.3 Preflight consumes grants for `approve_tools`, else `APPROVAL_NOT_GRANTED`
+  - [x] 2.4 `KIRO_TRUST_TOOLS` rejects write, shell and option-like tokens
+  - [x] 2.5 Tests (`tests/test_security_hardening.py`)
+- [x] 3. Cloud caller identity and login (R3)
+  - [x] 3.1 Resolve actor from `X-KD-Session` (`src/session.ts`)
+  - [x] 3.2 `login/begin` returns KDF params only; `login/finish` verifies and creates the session
+  - [x] 3.3 v2 password storage and upgrade on login
+  - [x] 3.4 `register` creates the session; remove `POST /v1/auth/sessions`
+  - [x] 3.5 `account/update` requires `current_proof`
+  - [x] 3.6 Invites, users, chats and usage use the actor
+- [x] 4. Board access (R4)
+  - [x] 4.1 Migration `0007_board_members.sql`
+  - [x] 4.2 `boards/list`, proxy and chat board checks use `canUseBoard`
+  - [x] 4.3 `boards/members` and `boards/assign` routes; remove `GET /v1/devices`
+  - [x] 4.4 Cockpit members list for owners (`BoardsPanel` → Access)
+- [x] 5. Web BFF (R3, R5)
+  - [x] 5.1 Session-carrying `authCall`; update every call site
+  - [x] 5.2 New login, register and account flows
+  - [x] 5.3 JSON-only mutating proxy requests; record usage on stream cancel
+- [x] 6. board-emu defaults (R6)
+- [x] 7. Verification: pytest (145 passed), tsc for web and cloud, local Worker end-to-end test (45 checks) and BFF end-to-end test (28 checks). `next build` compiles, type-checks and renders; its final trace step fails only on this Windows machine, so the build is confirmed on Vercel.
+- [ ] 8. Rollout (R7): migration, token rotation, deploy Worker and Vercel, smoke test

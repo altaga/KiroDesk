@@ -29,6 +29,7 @@ from app.kiro.assets import delete_asset, read_asset, save_asset
 from app.kiro.mcp_admin import add_remote, list_servers, remove_remote, set_disabled
 from app.kiro.memory import create_memory, delete_memory, list_memories, read_memory_mode, write_memory_mode
 from app.kiro.agents import list_agents, list_models
+from app.kiro.grants import ApprovalGrantStore
 from app.kiro.guard import SessionRunGuard
 from app.kiro.projects import create_project, list_projects, resolve_project_root
 from app.kiro.runner import KiroRunner
@@ -44,12 +45,19 @@ def get_run_guard() -> SessionRunGuard:
     return SessionRunGuard(max_runs_per_session=get_settings().kiro_max_runs_per_session)
 
 
+@lru_cache(maxsize=1)
+def get_grant_store() -> ApprovalGrantStore:
+    """Return the process-wide store of approval grants raised by gated runs."""
+    return ApprovalGrantStore()
+
+
 def get_kiro_runner(
     settings: Settings = Depends(get_settings),
     guard: SessionRunGuard = Depends(get_run_guard),
+    grants: ApprovalGrantStore = Depends(get_grant_store),
 ) -> KiroRunner:
-    """Build a KiroRunner bound to active runtime settings and session guard."""
-    return KiroRunner(settings=settings, guard=guard)
+    """Build a KiroRunner bound to active runtime settings, session guard and approval grants."""
+    return KiroRunner(settings=settings, guard=guard, grants=grants)
 
 
 def verify_operator_bearer(auth_header: str | None, settings: Settings) -> str:

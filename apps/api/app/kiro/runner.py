@@ -17,6 +17,7 @@ import httpx
 
 from app.config import Settings
 from app.edge.monitor import get_node_metrics
+from app.kiro.grants import ApprovalGrantStore
 from app.kiro.guard import SessionRunGuard, is_test_environment
 from app.kiro.projects import resolve_project_root
 from app.kiro.agent_admin import ensure_generated_agent
@@ -280,13 +281,29 @@ def _format_board_health_report(metrics: dict[str, Any], prompt: str) -> str:
 class KiroRunner:
     """Dispatches KiroDesk turns to local Ollama or headless kiro-cli."""
 
-    def __init__(self, settings: Settings, guard: SessionRunGuard) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        guard: SessionRunGuard,
+        grants: ApprovalGrantStore | None = None,
+    ) -> None:
         self._settings = settings
         self._guard = guard
+        self._grants = grants if grants is not None else ApprovalGrantStore()
 
     def resolve_mode(self, request: KiroRunRequest) -> EngineMode:
-        """Determine effective engine mode for a request."""
-        return request.mode_override or self._settings.kiro_engine_mode
+        """Effective engine mode: the board's mode is the ceiling, a client may only step down to local."""
+        board_mode = self._settings.kiro_engine_mode
+        if request.mode_override == EngineMode.LOCAL:
+            return EngineMode.LOCAL
+        if request.mode_override == EngineMode.KIRO_CLI and board_mode != EngineMode.KIRO_CLI:
+            raise KiroEngineError(
+                code="KIRO_MODE_FORBIDDEN",
+                message="This board runs in local mode. Ask the board owner to enable Kiro (KIRO_ENGINE_MODE=kiro_cli).",
+                status_code=403,
+                field="mode_override",
+            )
+        return board_mode
 
     def _preflight_kiro_cli(self, request: KiroRunRequest, allow_live_in_tests: bool) -> tuple[str, str]:
         """Validate safety lock, binary presence, credentials, and session budget."""
@@ -315,7 +332,7 @@ class KiroRunner:
             )
 
         require_known_agent(self._project_root(request), request.agent)
-        validate_approval_tokens(
+        approvals = validate_approval_tokens(
             request.approve_tools,
             allow_shell=self._settings.kiro_allow_shell_approval,
         )
@@ -324,6 +341,12 @@ class KiroRunner:
             request.session_id,
             EngineMode.KIRO_CLI,
             allow_live_in_tests=allow_live_in_tests,
+        )
+        # Each trusted write or shell token must answer a prompt this board raised for this session.
+        self._grants.consume(
+            session_id=request.session_id,
+            resume_id=request.resume_id,
+            tokens=approvals,
         )
         return resolved_bin, api_key
 
@@ -673,6 +696,15 @@ class KiroRunner:
                         retryable=False,
                     )
 
+            pending = dict(normalizer.interaction) if gated and normalizer.interaction else None
+            if pending and pending.get("interaction_type") == "tool_approval" and pending.get("approve_token"):
+                grant = self._grants.issue(
+                    session_id=request.session_id,
+                    kiro_session_id=normalizer.session_id,
+                    token=str(pending["approve_token"]),
+                )
+                pending["approval_id"] = grant.id
+
             output = (
                 normalizer.final_text
                 or final_text
@@ -702,7 +734,7 @@ class KiroRunner:
                     "agent": request.agent,
                     "model": request.model or self._settings.kiro_default_model,
                     "context_usage_pct": normalizer.context_pct,
-                    "pending": normalizer.interaction if gated else None,
+                    "pending": pending,
                 },
             )
         except asyncio.CancelledError:

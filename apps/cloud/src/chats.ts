@@ -1,9 +1,10 @@
 import type { Env } from "./env";
 import { jsonError, jsonOk } from "./http";
+import { type Actor, canUseBoard } from "./session";
 
 /**
  * Chat history and per-user usage. Internal routes only: the BFF has already authenticated the
- * session and passes the account id. Every query is scoped by that id (BOLA), and a chat that
+ * session; the account comes from that session, never from the body. Every query is scoped by it (BOLA), and a chat that
  * belongs to someone else is indistinguishable from one that does not exist.
  */
 
@@ -15,7 +16,7 @@ const MAX_CONTENT = 20_000;
 const MAX_EVENTS_JSON = 32_000;
 const MAX_CREDITS_PER_EVENT = 100;
 
-type Ctx = { env: Env; requestId: string; cors: Record<string, string> };
+type Ctx = { env: Env; requestId: string; cors: Record<string, string>; userId: string; actor: Actor };
 
 function fail(ctx: Ctx, code: string, message: string, status: number, field?: string): Response {
   return jsonError(code, message, ctx.requestId, status, { field: field ?? null, headers: ctx.cors });
@@ -80,9 +81,11 @@ export async function handleChatRoute(
   url: URL,
   requestId: string,
   cors: Record<string, string>,
+  actor: Actor | null,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith("/v1/chats/") && !url.pathname.startsWith("/v1/usage/")) return null;
-  const ctx: Ctx = { env, requestId, cors };
+  if (!actor) return jsonError("UNAUTHORIZED", "Sign in to continue.", requestId, 401, { headers: cors });
+  const ctx: Ctx = { env, requestId, cors, userId: actor.id, actor };
 
   switch (`${request.method} ${url.pathname}`) {
     case "POST /v1/chats/list":
@@ -107,9 +110,9 @@ export async function handleChatRoute(
 }
 
 async function list(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id"]);
-  const userId = body ? id(body.user_id) : null;
-  if (!userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  const body = await readBody(request, []);
+  const userId = ctx.userId;
+  if (!body || !userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const result = await ctx.env.DB.prepare(
     `SELECT id, title, pinned, agent, mode, model, mcp_servers, board_id, project, kiro_session_id, created_at, updated_at
      FROM chats WHERE user_id = ? ORDER BY pinned DESC, updated_at DESC LIMIT 200`,
@@ -120,8 +123,8 @@ async function list(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function create(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "title", "agent", "mode", "model", "mcp_servers", "board_id", "project"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["title", "agent", "mode", "model", "mcp_servers", "board_id", "project"]);
+  const userId = ctx.userId;
   if (!body || !userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const agent = optionalName(body.agent);
   const model = optionalName(body.model);
@@ -135,6 +138,9 @@ async function create(request: Request, ctx: Ctx): Promise<Response> {
   const boardId = body.board_id === undefined || body.board_id === null ? null : id(body.board_id);
   if (body.board_id !== undefined && body.board_id !== null && boardId === null) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid board.", 422, "board_id");
+  }
+  if (boardId !== null && !(await canUseBoard(ctx.env, ctx.actor, boardId))) {
+    return fail(ctx, "NOT_FOUND", "Board not found.", 404, "board_id");
   }
 
   const project = projectId(body.project);
@@ -151,8 +157,8 @@ async function create(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function get(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "chat_id"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["chat_id"]);
+  const userId = ctx.userId;
   const chatId = body ? id(body.chat_id) : null;
   if (!userId || !chatId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
 
@@ -174,8 +180,8 @@ async function get(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function update(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "chat_id", "title", "pinned", "kiro_session_id"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["chat_id", "title", "pinned", "kiro_session_id"]);
+  const userId = ctx.userId;
   const chatId = body ? id(body.chat_id) : null;
   if (!body || !userId || !chatId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
 
@@ -212,8 +218,8 @@ async function update(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function remove(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "chat_id"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["chat_id"]);
+  const userId = ctx.userId;
   const chatId = body ? id(body.chat_id) : null;
   if (!userId || !chatId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const result = await ctx.env.DB.batch([
@@ -225,8 +231,8 @@ async function remove(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function appendTurns(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "chat_id", "turns", "kiro_session_id", "agent", "mode", "model", "mcp_servers"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["chat_id", "turns", "kiro_session_id", "agent", "mode", "model", "mcp_servers"]);
+  const userId = ctx.userId;
   const chatId = body ? id(body.chat_id) : null;
   if (!body || !userId || !chatId || !Array.isArray(body.turns) || body.turns.length < 1 || body.turns.length > 4) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
@@ -334,9 +340,9 @@ async function monthUsage(env: Env, userId: string): Promise<{ used: number; lim
 }
 
 async function usageCheck(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id"]);
-  const userId = body ? id(body.user_id) : null;
-  if (!userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  const body = await readBody(request, []);
+  const userId = ctx.userId;
+  if (!body || !userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const { used, limit } = await monthUsage(ctx.env, userId);
   return ok(ctx, {
     used,
@@ -347,8 +353,8 @@ async function usageCheck(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function usageRecord(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "credits"]);
-  const userId = body ? id(body.user_id) : null;
+  const body = await readBody(request, ["credits"]);
+  const userId = ctx.userId;
   const credits = body?.credits;
   if (!userId || typeof credits !== "number" || !Number.isFinite(credits) || credits < 0 || credits > MAX_CREDITS_PER_EVENT) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);

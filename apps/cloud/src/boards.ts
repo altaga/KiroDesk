@@ -1,11 +1,15 @@
 import { randomToken, sha256Hex } from "./crypto";
 import type { Env } from "./env";
 import { jsonError, jsonOk } from "./http";
+import type { Actor } from "./session";
 
 /**
- * Board (edge node) onboarding. Owners create a board and receive a short-lived pairing code;
- * the edge agent redeems it once over the public claim endpoint to obtain its device token.
- * Only the SHA-256 of the device token is stored.
+ * Board (edge node) onboarding and access. Owners create a board and receive a short-lived
+ * pairing code; the edge agent redeems it once over the public claim endpoint to obtain its
+ * device token. Only the SHA-256 of the device token is stored.
+ *
+ * Owners see and use every board. Members see and use only boards an owner assigned to them.
+ * The caller is always the session's account, never an id taken from the request body.
  */
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -47,13 +51,6 @@ function newPairingCode(): string {
   return `KD-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
-async function requireActiveOwner(env: Env, actorId: string): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT role, status FROM users WHERE id = ?")
-    .bind(actorId)
-    .first<{ role: string; status: string }>();
-  return row?.role === "owner" && row.status === "active";
-}
-
 async function issueCode(env: Env, deviceId: string): Promise<string> {
   const code = newPairingCode();
   await env.DB.batch([
@@ -84,31 +81,51 @@ export async function handleBoardRoute(
   url: URL,
   requestId: string,
   cors: Record<string, string>,
+  actor: Actor | null,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith("/v1/boards/")) return null;
   const ctx: Ctx = { env, requestId, cors };
+  if (!actor) return fail(ctx, "UNAUTHORIZED", "Sign in to continue.", 401);
 
-  switch (`${request.method} ${url.pathname}`) {
-    case "POST /v1/boards/list":
-      return list(ctx);
+  const route = `${request.method} ${url.pathname}`;
+  if (route === "POST /v1/boards/list") return list(ctx, actor);
+
+  if (actor.role !== "owner") return fail(ctx, "FORBIDDEN", "Only an owner can manage boards.", 403);
+  switch (route) {
     case "POST /v1/boards/create":
-      return create(request, ctx);
+      return create(request, ctx, actor);
     case "POST /v1/boards/code":
       return regenerate(request, ctx);
     case "POST /v1/boards/remove":
       return remove(request, ctx);
+    case "POST /v1/boards/members":
+      return members(request, ctx);
+    case "POST /v1/boards/assign":
+      return assign(request, ctx);
     default:
       return fail(ctx, "NOT_FOUND", "Endpoint not found.", 404);
   }
 }
 
-async function list(ctx: Ctx): Promise<Response> {
-  const result = await ctx.env.DB.prepare(
-    `SELECT id, name, arch, last_seen_at, created_at,
-            EXISTS (SELECT 1 FROM pairing_codes p WHERE p.device_id = devices.id AND p.claimed_at IS NULL
-                    AND p.expires_at > datetime('now')) AS pairing_open
-     FROM devices ORDER BY created_at ASC LIMIT ${MAX_BOARDS}`,
-  ).all<{ id: string; name: string; arch: string; last_seen_at: string | null; created_at: string; pairing_open: number }>();
+async function list(ctx: Ctx, actor: Actor): Promise<Response> {
+  const columns = `d.id, d.name, d.arch, d.last_seen_at, d.created_at,
+            EXISTS (SELECT 1 FROM pairing_codes p WHERE p.device_id = d.id AND p.claimed_at IS NULL
+                    AND p.expires_at > datetime('now')) AS pairing_open`;
+  const query =
+    actor.role === "owner"
+      ? ctx.env.DB.prepare(`SELECT ${columns} FROM devices d ORDER BY d.created_at ASC LIMIT ${MAX_BOARDS}`)
+      : ctx.env.DB.prepare(
+          `SELECT ${columns} FROM devices d JOIN board_members m ON m.device_id = d.id
+           WHERE m.user_id = ? ORDER BY d.created_at ASC LIMIT ${MAX_BOARDS}`,
+        ).bind(actor.id);
+  const result = await query.all<{
+    id: string;
+    name: string;
+    arch: string;
+    last_seen_at: string | null;
+    created_at: string;
+    pairing_open: number;
+  }>();
 
   const boards = await Promise.all(
     (result.results ?? []).map(async (row) => ({ ...row, online: await isConnected(ctx.env, row.id) })),
@@ -116,14 +133,10 @@ async function list(ctx: Ctx): Promise<Response> {
   return ok(ctx, { boards });
 }
 
-async function create(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id", "name"]);
-  const actorId = body ? id(body.actor_id) : null;
+async function create(request: Request, ctx: Ctx, actor: Actor): Promise<Response> {
+  const body = await readBody(request, ["name"]);
   const name = typeof body?.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 64) : "";
-  if (!body || !actorId || name.length < 1) return fail(ctx, "VALIDATION_ERROR", "A board name is required.", 422, "name");
-  if (!(await requireActiveOwner(ctx.env, actorId))) {
-    return fail(ctx, "FORBIDDEN", "Only an owner can add boards.", 403);
-  }
+  if (!body || name.length < 1) return fail(ctx, "VALIDATION_ERROR", "A board name is required.", 422, "name");
   const count = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM devices").first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_BOARDS) return fail(ctx, "BOARD_LIMIT", "Board limit reached.", 409);
 
@@ -133,18 +146,16 @@ async function create(request: Request, ctx: Ctx): Promise<Response> {
   await ctx.env.DB.prepare(
     "INSERT INTO devices (id, name, token_hash, status, created_by) VALUES (?, ?, ?, 'offline', ?)",
   )
-    .bind(deviceId, name, placeholder, actorId)
+    .bind(deviceId, name, placeholder, actor.id)
     .run();
   const code = await issueCode(ctx.env, deviceId);
   return ok(ctx, { board: { id: deviceId, name }, pairing: { code, expires_in_minutes: CODE_TTL_MINUTES } }, 201);
 }
 
 async function regenerate(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id", "device_id"]);
-  const actorId = body ? id(body.actor_id) : null;
+  const body = await readBody(request, ["device_id"]);
   const deviceId = body ? id(body.device_id) : null;
-  if (!actorId || !deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  if (!(await requireActiveOwner(ctx.env, actorId))) return fail(ctx, "FORBIDDEN", "Only an owner can pair boards.", 403);
+  if (!deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const device = await ctx.env.DB.prepare("SELECT id FROM devices WHERE id = ?").bind(deviceId).first();
   if (!device) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
   const code = await issueCode(ctx.env, deviceId);
@@ -152,18 +163,54 @@ async function regenerate(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 async function remove(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id", "device_id"]);
-  const actorId = body ? id(body.actor_id) : null;
+  const body = await readBody(request, ["device_id"]);
   const deviceId = body ? id(body.device_id) : null;
-  if (!actorId || !deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  if (!(await requireActiveOwner(ctx.env, actorId))) return fail(ctx, "FORBIDDEN", "Only an owner can remove boards.", 403);
+  if (!deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const result = await ctx.env.DB.batch([
     ctx.env.DB.prepare("DELETE FROM pairing_codes WHERE device_id = ?").bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM usage_ledger WHERE device_id = ?").bind(deviceId),
+    ctx.env.DB.prepare("DELETE FROM board_members WHERE device_id = ?").bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM devices WHERE id = ?").bind(deviceId),
   ]);
-  if (!result[2].meta.changes) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
+  if (!result[3].meta.changes) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
   return ok(ctx, { removed: true });
+}
+
+/** Members assigned to a board (owners are implied and not listed). */
+async function members(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readBody(request, ["device_id"]);
+  const deviceId = body ? id(body.device_id) : null;
+  if (!deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  const device = await ctx.env.DB.prepare("SELECT id FROM devices WHERE id = ?").bind(deviceId).first();
+  if (!device) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
+  const result = await ctx.env.DB.prepare("SELECT user_id FROM board_members WHERE device_id = ?")
+    .bind(deviceId)
+    .all<{ user_id: string }>();
+  return ok(ctx, { user_ids: (result.results ?? []).map((row) => row.user_id) });
+}
+
+async function assign(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readBody(request, ["device_id", "user_id", "assigned"]);
+  const deviceId = body ? id(body.device_id) : null;
+  const userId = body ? id(body.user_id) : null;
+  if (!body || !deviceId || !userId || typeof body.assigned !== "boolean") {
+    return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  }
+  const [device, user] = await Promise.all([
+    ctx.env.DB.prepare("SELECT id FROM devices WHERE id = ?").bind(deviceId).first(),
+    ctx.env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(userId).first<{ role: string }>(),
+  ]);
+  if (!device || !user) return fail(ctx, "NOT_FOUND", "Board or user not found.", 404);
+  if (user.role === "owner") return fail(ctx, "VALIDATION_ERROR", "Owners already use every board.", 422, "user_id");
+
+  await ctx.env.DB.prepare(
+    body.assigned
+      ? "INSERT OR IGNORE INTO board_members (device_id, user_id) VALUES (?, ?)"
+      : "DELETE FROM board_members WHERE device_id = ? AND user_id = ?",
+  )
+    .bind(deviceId, userId)
+    .run();
+  return ok(ctx, { device_id: deviceId, user_id: userId, assigned: body.assigned });
 }
 
 /**

@@ -20,6 +20,96 @@ interface Pairing {
 
 const HEADERS = { "Content-Type": "application/json", "X-Requested-With": "KiroDesk-Cockpit" };
 
+interface Member {
+  id: string;
+  email: string;
+  role: string;
+  status: string;
+}
+
+/** Owner-only list of members with a checkbox each: checked members may use this board. */
+function BoardAccess({ boardId }: { boardId: string }) {
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [assigned, setAssigned] = useState<Set<string>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  async function load() {
+    setError(null);
+    const [usersRes, accessRes] = await Promise.all([
+      fetch("/api/auth/users", { headers: HEADERS }),
+      fetch(`/api/boards/${boardId}/members`, { headers: HEADERS }),
+    ]);
+    const users = (await usersRes.json().catch(() => null)) as ApiEnvelope<{ users: Member[] }> | null;
+    const access = (await accessRes.json().catch(() => null)) as ApiEnvelope<{ user_ids: string[] }> | null;
+    if (!users?.ok || !users.data || !access?.ok || !access.data) {
+      setError("Could not load board access.");
+      return;
+    }
+    setMembers(users.data.users.filter((u) => u.role !== "owner"));
+    setAssigned(new Set(access.data.user_ids));
+  }
+
+  async function toggle(userId: string, next: boolean) {
+    setSaving(userId);
+    setError(null);
+    const res = await fetch(`/api/boards/${boardId}/members`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ user_id: userId, assigned: next }),
+    });
+    const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    setSaving(null);
+    if (!json?.ok) {
+      setError(json?.error?.message ?? "Could not change board access.");
+      return;
+    }
+    setAssigned((prev) => {
+      const copy = new Set(prev);
+      if (next) copy.add(userId);
+      else copy.delete(userId);
+      return copy;
+    });
+  }
+
+  if (members === null) {
+    return (
+      <div className="chat-actions">
+        <button type="button" className="btn btn--subtle" onClick={() => void load()}>
+          Access
+        </button>
+        {error && <span className="kv-label" role="status">{error}</span>}
+      </div>
+    );
+  }
+
+  return (
+    <fieldset className="field-group" aria-label="Members who can use this board">
+      <legend className="kv-label">Members who can use this board (owners can use every board)</legend>
+      {members.length === 0 && <p className="kv-label">No members yet. Invite someone first.</p>}
+      {members.map((member) => (
+        <label key={member.id} className="check-row">
+          <input
+            type="checkbox"
+            checked={assigned.has(member.id)}
+            disabled={saving === member.id || member.status !== "active"}
+            onChange={(e) => void toggle(member.id, e.target.checked)}
+          />
+          <span>
+            {member.email}
+            {member.status !== "active" ? " (disabled)" : ""}
+          </span>
+        </label>
+      ))}
+      {error && (
+        <p className="kv-label" role="status">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 export function BoardsPanel({
   boards,
   selected,
@@ -164,6 +254,7 @@ export function BoardsPanel({
                     </button>
                   </div>
                 )}
+                {isOwner && <BoardAccess boardId={board.id} />}
               </details>
             </li>
           ))}

@@ -8,16 +8,17 @@ import {
   authCall,
   clearSessionCookie,
   clientKey,
+  deriveProof,
   forgetSession,
   hashPassword,
+  type Kdf,
+  newSession,
   normalizeEmail,
   passwordProblem,
+  setSessionCookie,
   sha256Hex,
-  startSession,
   tokenFromRequest,
   userFromToken,
-  verifyAgainstDummy,
-  verifyPassword,
 } from "@/lib/auth";
 import type { SessionUser } from "@/lib/auth-constants";
 import { jsonBffError, validateCsrfBoundary } from "@/lib/bff";
@@ -31,6 +32,8 @@ const GENERIC_LOGIN_ERROR = "Invalid email or password.";
 interface RouteParams {
   params: Promise<{ action: string }>;
 }
+
+type Begin = { locked: boolean; kdf: Kdf | null };
 
 function ok(data: unknown, status = 200): NextResponse {
   return NextResponse.json(
@@ -60,6 +63,15 @@ function safeEqual(a: string, b: string): boolean {
 
 async function currentUser(request: NextRequest): Promise<SessionUser | null> {
   return userFromToken(tokenFromRequest(request));
+}
+
+/** Signs out the cookie's previous session, if any, before a new one is issued. */
+async function dropPreviousSession(request: NextRequest): Promise<void> {
+  const previous = tokenFromRequest(request);
+  if (!previous) return;
+  const previousHash = sha256Hex(previous);
+  forgetSession(previousHash);
+  await authCall("/v1/auth/sessions/revoke", { token_hash: previousHash }).catch(() => null);
 }
 
 async function handle(request: NextRequest, action: string): Promise<NextResponse> {
@@ -93,35 +105,34 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
       }
       const ipKey = clientKey(request);
 
-      const begin = await authCall<{
-        locked: boolean;
-        user: { id: string; password_hash: string; status: string; role: string } | null;
-      }>("/v1/auth/login/begin", { email, ip_key: ipKey });
+      const begin = await authCall<Begin>("/v1/auth/login/begin", { email, ip_key: ipKey });
       if (begin.status !== 200 || !begin.data) {
         return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
       }
       if (begin.data.locked) {
         return jsonBffError("AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
       }
+      // Unknown emails get stable decoy parameters, so this costs the same either way.
+      const proof = await deriveProof(password, begin.data.kdf);
+      if (!proof) return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
 
-      const account = begin.data.user;
-      const valid = account
-        ? await verifyPassword(password, account.password_hash)
-        : await verifyAgainstDummy(password);
-      if (!account || !valid || account.status !== "active") {
-        await authCall("/v1/auth/login/fail", { email, ip_key: ipKey });
+      const session = newSession(request);
+      const finish = await authCall<{ user: SessionUser }>("/v1/auth/login/finish", {
+        email,
+        ip_key: ipKey,
+        proof,
+        ...session.fields,
+      });
+      if (finish.status === 429) {
+        return jsonBffError("AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
+      }
+      if (finish.status !== 201 || !finish.data?.user) {
         return jsonBffError("AUTH_INVALID", GENERIC_LOGIN_ERROR, 401);
       }
 
-      const previous = tokenFromRequest(request);
-      if (previous) {
-        const previousHash = sha256Hex(previous);
-        forgetSession(previousHash);
-        await authCall("/v1/auth/sessions/revoke", { token_hash: previousHash }).catch(() => null);
-      }
-
-      const response = ok({ user: { id: account.id, email, role: account.role } });
-      await startSession(request, response, account.id);
+      await dropPreviousSession(request);
+      const response = ok({ user: finish.data.user });
+      setSessionCookie(response, session.token);
       return response;
     }
 
@@ -141,7 +152,7 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
 
       // Throttle before spending CPU on scrypt: shares the lockout ledger with login.
       const ipKey = clientKey(request);
-      const gate = await authCall<{ locked: boolean }>("/v1/auth/login/begin", { email, ip_key: ipKey });
+      const gate = await authCall<Begin>("/v1/auth/login/begin", { email, ip_key: ipKey });
       if (gate.status !== 200 || !gate.data) {
         return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
       }
@@ -150,6 +161,7 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
       }
 
       const passwordHash = await hashPassword(body.password as string);
+      const session = newSession(request);
       let payload: Record<string, unknown>;
 
       if (!bootstrapped) {
@@ -159,10 +171,10 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
           await authCall("/v1/auth/login/fail", { email, ip_key: ipKey });
           return jsonBffError("SETUP_CODE_INVALID", "The setup code is not valid.", 403);
         }
-        payload = { email, password_hash: passwordHash, bootstrap: true };
+        payload = { email, password_hash: passwordHash, bootstrap: true, ...session.fields };
       } else {
         const invite = typeof body.invite_code === "string" ? body.invite_code : "";
-        payload = { email, password_hash: passwordHash, invite_code: invite };
+        payload = { email, password_hash: passwordHash, invite_code: invite, ...session.fields };
       }
 
       const created = await authCall<{ user: { id: string; email: string; role: string } }>(
@@ -183,14 +195,16 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
         return jsonBffError(created.code ?? "REGISTER_FAILED", message, status);
       }
 
+      await dropPreviousSession(request);
       const response = ok({ user: created.data.user }, 201);
-      await startSession(request, response, created.data.user.id);
+      setSessionCookie(response, session.token);
       return response;
     }
 
     case "POST account": {
+      const token = tokenFromRequest(request) ?? "";
       const user = await currentUser(request);
-      if (!user) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
+      if (!user || !token) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
       const body = await readJson(request, ["current_password", "new_password", "new_email"]);
       if (!body || typeof body.current_password !== "string" || body.current_password.length > 128) {
         return jsonBffError("VALIDATION_ERROR", "Enter your current password.", 422);
@@ -209,40 +223,36 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
         }
       }
 
-      // Re-authenticate with the current password; failures share the login throttle.
+      // The Worker checks the current password; failures share the login throttle.
       const ipKey = clientKey(request);
-      const begin = await authCall<{
-        locked: boolean;
-        user: { id: string; password_hash: string; status: string } | null;
-      }>("/v1/auth/login/begin", { email: user.email, ip_key: ipKey });
+      const begin = await authCall<Begin>("/v1/auth/login/begin", { email: user.email, ip_key: ipKey });
       if (begin.status !== 200 || !begin.data) {
         return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
       }
       if (begin.data.locked) {
         return jsonBffError("AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
       }
-      const account = begin.data.user;
-      const valid = account
-        ? await verifyPassword(body.current_password, account.password_hash)
-        : await verifyAgainstDummy(body.current_password);
-      if (!account || !valid || account.id !== user.id) {
-        await authCall("/v1/auth/login/fail", { email: user.email, ip_key: ipKey });
-        return jsonBffError("AUTH_INVALID", "Your current password is incorrect.", 403);
-      }
+      const proof = await deriveProof(body.current_password, begin.data.kdf);
+      if (!proof) return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
 
-      const token = tokenFromRequest(request) ?? "";
-      const tokenHash = sha256Hex(token);
-      const updated = await authCall<{ user: { id: string; email: string; role: string } }>("/v1/auth/account/update", {
-        user_id: user.id,
-        ...(newEmail !== undefined ? { email: newEmail } : {}),
-        ...(newPassword !== undefined ? { password_hash: await hashPassword(newPassword) } : {}),
-        keep_token_hash: tokenHash,
-      });
+      const updated = await authCall<{ user: { id: string; email: string; role: string } }>(
+        "/v1/auth/account/update",
+        {
+          current_proof: proof,
+          ip_key: ipKey,
+          ...(newEmail !== undefined ? { email: newEmail } : {}),
+          ...(newPassword !== undefined ? { password_hash: await hashPassword(newPassword) } : {}),
+        },
+        "POST",
+        token,
+      );
+      if (updated.status === 403) return jsonBffError("AUTH_INVALID", "Your current password is incorrect.", 403);
+      if (updated.status === 429) return jsonBffError("AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
       if (updated.status === 409) return jsonBffError("EMAIL_TAKEN", "An account with this email already exists.", 409);
       if (updated.status !== 200 || !updated.data) {
         return jsonBffError("ACCOUNT_UPDATE_FAILED", "Could not update the account.", 502);
       }
-      forgetSession(tokenHash); // refresh the cached identity (new email)
+      forgetSession(sha256Hex(token)); // refresh the cached identity (new email)
       return ok({ user: updated.data.user });
     }
 
@@ -259,12 +269,11 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
     }
 
     case "POST invites": {
+      const token = tokenFromRequest(request) ?? "";
       const user = await currentUser(request);
-      if (!user) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
+      if (!user || !token) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
       if (user.role !== "owner") return jsonBffError("FORBIDDEN", "Only an owner can invite users.", 403);
-      const result = await authCall<{ code: string; expires_in_hours: number }>("/v1/auth/invites", {
-        actor_id: user.id,
-      });
+      const result = await authCall<{ code: string; expires_in_hours: number }>("/v1/auth/invites", {}, "POST", token);
       if (result.status !== 201 || !result.data) {
         return jsonBffError("INVITE_FAILED", "Could not create the invitation.", 502);
       }
@@ -272,10 +281,11 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
     }
 
     case "GET users": {
+      const token = tokenFromRequest(request) ?? "";
       const user = await currentUser(request);
-      if (!user) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
+      if (!user || !token) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
       if (user.role !== "owner") return jsonBffError("FORBIDDEN", "Only an owner can list users.", 403);
-      const result = await authCall("/v1/auth/users/list", { actor_id: user.id });
+      const result = await authCall("/v1/auth/users/list", {}, "POST", token);
       if (result.status !== 200 || !result.data) {
         return jsonBffError("USERS_UNAVAILABLE", "Could not load users.", 502);
       }
@@ -283,18 +293,20 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
     }
 
     case "POST users": {
+      const token = tokenFromRequest(request) ?? "";
       const user = await currentUser(request);
-      if (!user) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
+      if (!user || !token) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
       if (user.role !== "owner") return jsonBffError("FORBIDDEN", "Only an owner can manage users.", 403);
       const body = await readJson(request, ["user_id", "status"]);
       if (!body || typeof body.user_id !== "string" || (body.status !== "active" && body.status !== "disabled")) {
         return jsonBffError("VALIDATION_ERROR", "Invalid request body.", 422);
       }
-      const result = await authCall("/v1/auth/users/status", {
-        actor_id: user.id,
-        user_id: body.user_id,
-        status: body.status,
-      });
+      const result = await authCall(
+        "/v1/auth/users/status",
+        { user_id: body.user_id, status: body.status },
+        "POST",
+        token,
+      );
       if (result.status !== 200) {
         return jsonBffError(result.code ?? "USER_UPDATE_FAILED", "Could not update the user.", result.status === 403 ? 403 : 422);
       }

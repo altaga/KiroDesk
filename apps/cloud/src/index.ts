@@ -5,24 +5,13 @@ import { sha256Hex, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 import { corsHeaders, getRequestId, jsonError, jsonOk, requireOperator } from "./http";
 import { DeviceRelay } from "./relay/DeviceRelay";
+import { type Actor, canUseBoard, resolveActor } from "./session";
 
 export { DeviceRelay };
 
 interface DeviceRow {
   id: string;
-  name: string;
-  arch: string;
   token_hash: string;
-  status: string;
-  last_seen_at: string | null;
-  created_at: string;
-}
-
-interface PairingRow {
-  code: string;
-  device_id: string;
-  expires_at: string;
-  claimed_at: string | null;
 }
 
 export default {
@@ -41,55 +30,54 @@ export default {
       });
     }
 
-    if (url.pathname === "/health" && request.method === "GET") {
-      return jsonOk(
-        { status: "ok", service: "kiro-desk-cloud" },
-        requestId,
-        cors,
-      );
-    }
+    try {
+      if (url.pathname === "/health" && request.method === "GET") {
+        return jsonOk({ status: "ok", service: "kiro-desk-cloud" }, requestId, cors);
+      }
 
-    if (url.pathname === "/v1/agent/connect" && request.method === "GET") {
-      return handleAgentConnect(request, env, requestId);
-    }
+      if (url.pathname === "/v1/agent/connect" && request.method === "GET") {
+        return await handleAgentConnect(request, env, requestId);
+      }
 
-    if (url.pathname === "/v1/pairing/claim" && request.method === "POST") {
-      return handlePairingClaim(request, env, requestId, cors);
-    }
+      if (url.pathname === "/v1/pairing/claim" && request.method === "POST") {
+        return await handlePairingClaim(request, env, requestId, cors);
+      }
 
-    // Protected operator routes follow Authenticate -> Authorize -> Validate
-    const authError = requireOperator(request, env, requestId, cors);
-    if (authError) {
-      return authError;
-    }
+      // Protected routes: authenticate the BFF (service token), then identify the account from
+      // its session. Handlers authorise against that account and only then validate the body.
+      const authError = requireOperator(request, env, requestId, cors);
+      if (authError) {
+        return authError;
+      }
+      const actor = await resolveActor(request, env);
 
-    const authResponse = await handleAuthRoute(request, env, url, requestId, cors);
-    if (authResponse) {
-      return authResponse;
-    }
+      const authResponse = await handleAuthRoute(request, env, url, requestId, cors, actor);
+      if (authResponse) {
+        return authResponse;
+      }
 
-    const boardResponse = await handleBoardRoute(request, env, url, requestId, cors);
-    if (boardResponse) {
-      return boardResponse;
-    }
+      const boardResponse = await handleBoardRoute(request, env, url, requestId, cors, actor);
+      if (boardResponse) {
+        return boardResponse;
+      }
 
-    const chatResponse = await handleChatRoute(request, env, url, requestId, cors);
-    if (chatResponse) {
-      return chatResponse;
-    }
+      const chatResponse = await handleChatRoute(request, env, url, requestId, cors, actor);
+      if (chatResponse) {
+        return chatResponse;
+      }
 
-    if (url.pathname === "/v1/devices" && request.method === "GET") {
-      return handleListDevices(env, requestId, cors);
-    }
+      const proxyMatch = url.pathname.match(/^\/v1\/devices\/([A-Za-z0-9_-]{1,64})\/proxy(\/.*)?$/);
+      if (proxyMatch) {
+        const deviceId = proxyMatch[1];
+        const subPath = proxyMatch[2] || "/health";
+        return await handleDeviceProxy(request, env, requestId, cors, actor, deviceId, `${subPath}${url.search}`);
+      }
 
-    const proxyMatch = url.pathname.match(/^\/v1\/devices\/([A-Za-z0-9_-]{1,64})\/proxy(\/.*)?$/);
-    if (proxyMatch) {
-      const deviceId = proxyMatch[1];
-      const subPath = proxyMatch[2] || "/health";
-      return handleDeviceProxy(request, env, requestId, cors, deviceId, `${subPath}${url.search}`);
+      return jsonError("NOT_FOUND", "Endpoint not found.", requestId, 404, { headers: cors });
+    } catch {
+      // Fail closed with the standard envelope; never leak internals.
+      return jsonError("INTERNAL_ERROR", "The request could not be completed.", requestId, 500, { headers: cors });
     }
-
-    return jsonError("NOT_FOUND", "Endpoint not found.", requestId, 404, { headers: cors });
   },
 };
 
@@ -106,7 +94,7 @@ async function handleAgentConnect(
   const tokenHash = await sha256Hex(token);
   const row = await env.DB.prepare("SELECT id, token_hash FROM devices WHERE token_hash = ?")
     .bind(tokenHash)
-    .first<Pick<DeviceRow, "id" | "token_hash">>();
+    .first<DeviceRow>();
 
   if (!row || !timingSafeEqual(row.token_hash, tokenHash)) {
     return jsonError("DEVICE_UNAUTHORIZED", "Invalid device token.", requestId, 401);
@@ -122,31 +110,20 @@ async function handleAgentConnect(
   return stub.fetch(new Request(relayUrl.toString(), request));
 }
 
-async function handleListDevices(
-  env: Env,
-  requestId: string,
-  cors: Record<string, string>,
-): Promise<Response> {
-  const result = await env.DB.prepare(
-    "SELECT id, name, arch, status, last_seen_at, created_at FROM devices ORDER BY created_at DESC LIMIT 100",
-  ).all<Omit<DeviceRow, "token_hash">>();
-
-  return jsonOk({ devices: result.results ?? [] }, requestId, cors);
-}
-
 async function handleDeviceProxy(
   request: Request,
   env: Env,
   requestId: string,
   cors: Record<string, string>,
+  actor: Actor | null,
   deviceId: string,
   subPath: string,
 ): Promise<Response> {
-  const device = await env.DB.prepare("SELECT id FROM devices WHERE id = ?")
-    .bind(deviceId)
-    .first<{ id: string }>();
-
-  if (!device) {
+  if (!actor) {
+    return jsonError("UNAUTHORIZED", "Sign in to continue.", requestId, 401, { headers: cors });
+  }
+  // A board the caller may not use is indistinguishable from one that does not exist.
+  if (!(await canUseBoard(env, actor, deviceId))) {
     return jsonError("DEVICE_NOT_FOUND", "Target device was not found.", requestId, 404, {
       headers: cors,
     });
@@ -167,7 +144,7 @@ async function handleDeviceProxy(
   const bodyText =
     request.method === "GET" || request.method === "HEAD" ? "" : await request.text();
 
-  const stub = env.DEVICE_RELAY.get(env.DEVICE_RELAY.idFromName(device.id));
+  const stub = env.DEVICE_RELAY.get(env.DEVICE_RELAY.idFromName(deviceId));
   const relayRes = await stub.fetch("https://relay.internal/proxy", {
     method: "POST",
     headers: {

@@ -139,8 +139,9 @@ export async function proxyToEdgeApi(
   }
 
   let user;
+  const sessionToken = tokenFromRequest(request) ?? "";
   try {
-    user = await userFromToken(tokenFromRequest(request));
+    user = await userFromToken(sessionToken);
   } catch {
     // Fail closed: any account-service failure denies access (never a fallback identity).
     return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
@@ -223,6 +224,10 @@ export async function proxyToEdgeApi(
   const outboundHeaders = new Headers();
   outboundHeaders.set("authorization", `Bearer ${token}`);
   outboundHeaders.set("x-request-id", crypto.randomUUID().replace(/-/g, ""));
+  if (boardId) {
+    // The relay checks that this signed-in account may use the selected board.
+    outboundHeaders.set("x-kd-session", sessionToken);
+  }
 
   const accept = request.headers.get("accept");
   if (accept) {
@@ -236,6 +241,11 @@ export async function proxyToEdgeApi(
   let bodyText: string | undefined;
   let liveKiroRun = false;
   if (request.method !== "GET" && request.method !== "HEAD") {
+    // Session scoping and the credit check read the JSON body, so other body types are refused.
+    const hasBody = request.headers.get("content-length") !== "0" && request.body !== null;
+    if (hasBody && !contentType?.toLowerCase().includes("application/json")) {
+      return jsonBffError("UNSUPPORTED_MEDIA_TYPE", "Request bodies must be JSON.", 415);
+    }
     const rawLength = request.headers.get("content-length");
     if (rawLength !== null) {
       if (!/^\d+$/.test(rawLength.trim())) {
@@ -290,7 +300,7 @@ export async function proxyToEdgeApi(
   const isRunStream = upstreamPath === "/api/kiro/runs/stream" && request.method === "POST";
   if (isRunStream && liveKiroRun) {
     try {
-      if (await usageExceeded(user.id)) {
+      if (await usageExceeded(sessionToken)) {
         return jsonBffError(
           "CREDIT_LIMIT_REACHED",
           "Your monthly Kiro credit allowance is used up. Ask the workspace owner to raise it.",
@@ -325,7 +335,7 @@ export async function proxyToEdgeApi(
 
     const responseBody =
       isRunStream && upstreamRes.ok && upstreamRes.body
-        ? meterRunStream(upstreamRes.body, (credits) => recordUsage(user.id, credits))
+        ? meterRunStream(upstreamRes.body, (credits) => recordUsage(sessionToken, credits))
         : upstreamRes.body;
 
     return new Response(responseBody, {

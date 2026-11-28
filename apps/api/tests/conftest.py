@@ -9,7 +9,7 @@ import pytest
 
 from app.chat.routes import get_approval_store
 from app.config import get_settings
-from app.kiro.routes import get_run_guard
+from app.kiro.routes import get_grant_store, get_run_guard
 
 
 @pytest.fixture(autouse=True)
@@ -19,8 +19,10 @@ def force_local_engine_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> I
     monkeypatch.setenv("KIRODESK_DB_PATH", str(tmp_path / "kirodesk-test.db"))
     get_settings.cache_clear()
     get_run_guard.cache_clear()
+    get_grant_store.cache_clear()
     get_approval_store.cache_clear()
     yield
     get_settings.cache_clear()
     get_run_guard.cache_clear()
+    get_grant_store.cache_clear()
     get_approval_store.cache_clear()

@@ -1,26 +1,34 @@
-import { randomToken, sha256Hex } from "./crypto";
+import { randomToken, sha256Base64Url, sha256Hex, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
 import { jsonError, jsonOk } from "./http";
+import { type Actor, actorFromHash, SESSION_ABSOLUTE_SECONDS } from "./session";
 
 /**
  * Account store for the operator cockpit. Every route here is internal: the Worker only
- * reaches this code after the BFF presented the service bearer token. Passwords arrive
- * already hashed (scrypt, computed in the BFF); session tokens arrive as SHA-256 hashes.
+ * reaches this code after the BFF presented the service bearer token.
+ *
+ * Password checks happen here, not in the BFF. The BFF asks for the scrypt parameters and salt
+ * (`login/begin`), derives the key from the typed password, and sends that key as `proof`
+ * (`login/finish`). Only a SHA-256 of the derived key is stored, and no password hash ever
+ * leaves the Worker. Sessions are created only by a successful login or registration.
  */
 
-const SESSION_ABSOLUTE_SECONDS = 7 * 24 * 3600;
-const SESSION_IDLE_SECONDS = 24 * 3600;
 const LOCKOUT_WINDOW_SECONDS = 15 * 60;
 const MAX_FAILS_PER_EMAIL = 5;
 const MAX_FAILS_PER_NETWORK = 30;
 const MAX_INVITE_TTL_HOURS = 24 * 14;
+const KDF_DEFAULT = { n: 32768, r: 8, p: 1, keylen: 64 };
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,63}$/;
-const HASH_RE = /^scrypt\$\d{4,7}\$\d{1,2}\$\d{1,2}\$[A-Za-z0-9+/=_-]{16,128}\$[A-Za-z0-9+/=_-]{32,256}$/;
+// Encoded hash sent by the BFF on register and password change: scrypt$N$r$p$salt$derivedKey.
+const HASH_V1_RE = /^scrypt\$(\d{4,7})\$(\d{1,2})\$(\d{1,2})\$([A-Za-z0-9_-]{16,128})\$([A-Za-z0-9_-]{32,256})$/;
+// Stored form: scrypt2$N$r$p$salt$sha256hex(derivedKey).
+const HASH_V2_RE = /^scrypt2\$(\d{4,7})\$(\d{1,2})\$(\d{1,2})\$([A-Za-z0-9_-]{16,128})\$([a-f0-9]{64})$/;
+const PROOF_RE = /^[A-Za-z0-9_-]{32,256}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-type Ctx = { env: Env; requestId: string; cors: Record<string, string> };
+type Ctx = { env: Env; requestId: string; cors: Record<string, string>; actor: Actor | null };
 
 interface UserRow {
   id: string;
@@ -28,6 +36,14 @@ interface UserRow {
   password_hash: string;
   role: "owner" | "member";
   status: "active" | "disabled";
+}
+
+interface Kdf {
+  n: number;
+  r: number;
+  p: number;
+  salt: string;
+  keylen: number;
 }
 
 function fail(ctx: Ctx, code: string, message: string, status: number, field?: string): Response {
@@ -66,6 +82,35 @@ function str(value: unknown, max: number): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= max ? value : null;
 }
 
+/** Convert the BFF's encoded hash to the stored form, or null if it is malformed. */
+async function toStoredHash(encoded: string): Promise<string | null> {
+  const m = HASH_V1_RE.exec(encoded);
+  if (!m) return null;
+  return `scrypt2$${m[1]}$${m[2]}$${m[3]}$${m[4]}$${await sha256Hex(m[5])}`;
+}
+
+function kdfOf(stored: string): Kdf | null {
+  const m = HASH_V2_RE.exec(stored) ?? HASH_V1_RE.exec(stored);
+  if (!m) return null;
+  return { n: Number(m[1]), r: Number(m[2]), p: Number(m[3]), salt: m[4], keylen: KDF_DEFAULT.keylen };
+}
+
+/** Constant-time check of a derived key against either stored form. */
+async function proofMatches(stored: string, proof: string): Promise<boolean> {
+  const v2 = HASH_V2_RE.exec(stored);
+  if (v2) return timingSafeEqual(v2[5], await sha256Hex(proof));
+  const v1 = HASH_V1_RE.exec(stored);
+  if (v1) return timingSafeEqual(v1[5], proof);
+  return false;
+}
+
+/** Stable fake parameters, so an unknown email looks the same as a real one. */
+async function decoyKdf(env: Env, email: string): Promise<Kdf> {
+  const salt = await sha256Base64Url(`kd-decoy-salt:${env.OPERATOR_TOKEN ?? ""}:${email}`, 16);
+  // Same field order as kdfOf, so the JSON is byte-for-byte shaped like a real account's.
+  return { n: KDF_DEFAULT.n, r: KDF_DEFAULT.r, p: KDF_DEFAULT.p, salt, keylen: KDF_DEFAULT.keylen };
+}
+
 async function failureCount(env: Env, key: string): Promise<number> {
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM auth_attempts WHERE key = ? AND at > datetime('now', ?)`,
@@ -75,11 +120,47 @@ async function failureCount(env: Env, key: string): Promise<number> {
   return row?.n ?? 0;
 }
 
-async function requireActiveOwner(env: Env, actorId: string): Promise<boolean> {
-  const row = await env.DB.prepare("SELECT role, status FROM users WHERE id = ?")
-    .bind(actorId)
-    .first<{ role: string; status: string }>();
-  return row?.role === "owner" && row.status === "active";
+async function isLocked(env: Env, email: string, ipKey: string): Promise<boolean> {
+  const [byEmail, byNetwork] = await Promise.all([
+    failureCount(env, `e:${await sha256Hex(email)}`),
+    failureCount(env, `i:${ipKey}`),
+  ]);
+  return byEmail >= MAX_FAILS_PER_EMAIL || byNetwork >= MAX_FAILS_PER_NETWORK;
+}
+
+async function recordFailure(env: Env, email: string, ipKey: string): Promise<void> {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO auth_attempts (key) VALUES (?)").bind(`e:${await sha256Hex(email)}`),
+    env.DB.prepare("INSERT INTO auth_attempts (key) VALUES (?)").bind(`i:${ipKey}`),
+    env.DB.prepare("DELETE FROM auth_attempts WHERE at < datetime('now', '-1 day')"),
+  ]);
+}
+
+interface SessionInput {
+  tokenHash: string;
+  userAgent: string | null;
+  ipHash: string | null;
+}
+
+function sessionInput(body: Record<string, unknown>): SessionInput | null {
+  const tokenHash = str(body.token_hash, 64);
+  if (!tokenHash || !HEX64_RE.test(tokenHash)) return null;
+  return {
+    tokenHash,
+    userAgent: typeof body.user_agent === "string" ? body.user_agent.slice(0, 200) : null,
+    ipHash: typeof body.ip_hash === "string" && HEX64_RE.test(body.ip_hash) ? body.ip_hash : null,
+  };
+}
+
+function insertSession(env: Env, userId: string, session: SessionInput): D1PreparedStatement[] {
+  return [
+    env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_hash)
+       VALUES (?, ?, datetime('now', ?), ?, ?)`,
+    ).bind(session.tokenHash, userId, `+${SESSION_ABSOLUTE_SECONDS} seconds`, session.userAgent, session.ipHash),
+    env.DB.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= datetime('now')").bind(userId),
+  ];
 }
 
 export async function handleAuthRoute(
@@ -88,11 +169,12 @@ export async function handleAuthRoute(
   url: URL,
   requestId: string,
   cors: Record<string, string>,
+  actor: Actor | null,
 ): Promise<Response | null> {
   if (!url.pathname.startsWith("/v1/auth/")) {
     return null;
   }
-  const ctx: Ctx = { env, requestId, cors };
+  const ctx: Ctx = { env, requestId, cors, actor };
   const route = `${request.method} ${url.pathname}`;
 
   switch (route) {
@@ -102,22 +184,28 @@ export async function handleAuthRoute(
       return register(request, ctx);
     case "POST /v1/auth/login/begin":
       return loginBegin(request, ctx);
+    case "POST /v1/auth/login/finish":
+      return loginFinish(request, ctx);
     case "POST /v1/auth/login/fail":
       return loginFail(request, ctx);
-    case "POST /v1/auth/sessions":
-      return createSession(request, ctx);
     case "POST /v1/auth/sessions/verify":
       return verifySession(request, ctx);
     case "POST /v1/auth/sessions/revoke":
       return revokeSession(request, ctx);
+  }
+
+  // Everything below acts for a signed-in account, identified by its session only.
+  if (!ctx.actor) return fail(ctx, "UNAUTHORIZED", "Sign in to continue.", 401);
+  const self = ctx.actor;
+  switch (route) {
     case "POST /v1/auth/invites":
-      return createInvite(request, ctx);
+      return createInvite(request, ctx, self);
     case "POST /v1/auth/users/list":
-      return listUsers(request, ctx);
+      return listUsers(ctx, self);
     case "POST /v1/auth/users/status":
-      return setUserStatus(request, ctx);
+      return setUserStatus(request, ctx, self);
     case "POST /v1/auth/account/update":
-      return updateAccount(request, ctx);
+      return updateAccount(request, ctx, self);
     default:
       return fail(ctx, "NOT_FOUND", "Endpoint not found.", 404);
   }
@@ -129,15 +217,24 @@ async function status(ctx: Ctx): Promise<Response> {
 }
 
 async function register(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["email", "password_hash", "invite_code", "bootstrap"]);
+  const body = await readBody(request, [
+    "email",
+    "password_hash",
+    "invite_code",
+    "bootstrap",
+    "token_hash",
+    "user_agent",
+    "ip_hash",
+  ]);
   if (!body) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
 
   const email = normalizeEmail(body.email);
   if (!email) return fail(ctx, "VALIDATION_ERROR", "A valid email is required.", 422, "email");
-  const passwordHash = str(body.password_hash, 512);
-  if (!passwordHash || !HASH_RE.test(passwordHash)) {
-    return fail(ctx, "VALIDATION_ERROR", "Invalid credential payload.", 422, "password");
-  }
+  const encoded = str(body.password_hash, 512);
+  const storedHash = encoded ? await toStoredHash(encoded) : null;
+  if (!storedHash) return fail(ctx, "VALIDATION_ERROR", "Invalid credential payload.", 422, "password");
+  const session = sessionInput(body);
+  if (!session) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
 
   const userId = crypto.randomUUID().replace(/-/g, "");
 
@@ -147,11 +244,12 @@ async function register(request: Request, ctx: Ctx): Promise<Response> {
       `INSERT INTO users (id, email, password_hash, role)
        SELECT ?, ?, ?, 'owner' WHERE NOT EXISTS (SELECT 1 FROM users)`,
     )
-      .bind(userId, email, passwordHash)
+      .bind(userId, email, storedHash)
       .run();
     if (!result.meta.changes) {
       return fail(ctx, "ALREADY_BOOTSTRAPPED", "This workspace already has an owner.", 409);
     }
+    await ctx.env.DB.batch(insertSession(ctx.env, userId, session));
     return ok(ctx, { user: { id: userId, email, role: "owner" } }, 201);
   }
 
@@ -175,7 +273,7 @@ async function register(request: Request, ctx: Ctx): Promise<Response> {
   await ctx.env.DB.prepare(
     "INSERT INTO users (id, email, password_hash, role, monthly_credit_limit) VALUES (?, ?, ?, 'member', 10)",
   )
-    .bind(userId, email, passwordHash)
+    .bind(userId, email, storedHash)
     .run();
 
   const consumed = await ctx.env.DB.prepare(
@@ -188,9 +286,11 @@ async function register(request: Request, ctx: Ctx): Promise<Response> {
     await ctx.env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
     return fail(ctx, "INVITE_INVALID", "Invitation is invalid or expired.", 403, "invite_code");
   }
+  await ctx.env.DB.batch(insertSession(ctx.env, userId, session));
   return ok(ctx, { user: { id: userId, email, role: "member" } }, 201);
 }
 
+/** Step 1: lockout state and the KDF parameters to derive the proof. Never returns a hash. */
 async function loginBegin(request: Request, ctx: Ctx): Promise<Response> {
   const body = await readBody(request, ["email", "ip_key"]);
   const email = body ? normalizeEmail(body.email) : null;
@@ -198,14 +298,28 @@ async function loginBegin(request: Request, ctx: Ctx): Promise<Response> {
   if (!body || !email || !ipKey || !HEX64_RE.test(ipKey)) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   }
+  if (await isLocked(ctx.env, email, ipKey)) {
+    return ok(ctx, { locked: true, kdf: null });
+  }
+  const user = await ctx.env.DB.prepare("SELECT password_hash FROM users WHERE email = ?")
+    .bind(email)
+    .first<{ password_hash: string }>();
+  const kdf = (user && kdfOf(user.password_hash)) || (await decoyKdf(ctx.env, email));
+  return ok(ctx, { locked: false, kdf });
+}
 
-  const emailKey = `e:${await sha256Hex(email)}`;
-  const [byEmail, byNetwork] = await Promise.all([
-    failureCount(ctx.env, emailKey),
-    failureCount(ctx.env, `i:${ipKey}`),
-  ]);
-  if (byEmail >= MAX_FAILS_PER_EMAIL || byNetwork >= MAX_FAILS_PER_NETWORK) {
-    return ok(ctx, { locked: true, user: null });
+/** Step 2: verify the proof here and, only on success, create the session. */
+async function loginFinish(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readBody(request, ["email", "ip_key", "proof", "token_hash", "user_agent", "ip_hash"]);
+  const email = body ? normalizeEmail(body.email) : null;
+  const ipKey = body ? str(body.ip_key, 64) : null;
+  const proof = body ? str(body.proof, 256) : null;
+  const session = body ? sessionInput(body) : null;
+  if (!body || !email || !ipKey || !HEX64_RE.test(ipKey) || !proof || !PROOF_RE.test(proof) || !session) {
+    return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  }
+  if (await isLocked(ctx.env, email, ipKey)) {
+    return fail(ctx, "AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
   }
 
   const user = await ctx.env.DB.prepare(
@@ -213,14 +327,25 @@ async function loginBegin(request: Request, ctx: Ctx): Promise<Response> {
   )
     .bind(email)
     .first<UserRow>();
-  return ok(ctx, {
-    locked: false,
-    user: user
-      ? { id: user.id, password_hash: user.password_hash, status: user.status, role: user.role }
-      : null,
-  });
+  const valid = user ? await proofMatches(user.password_hash, proof) : false;
+  if (!user || !valid || user.status !== "active") {
+    await recordFailure(ctx.env, email, ipKey);
+    return fail(ctx, "AUTH_INVALID", "Invalid email or password.", 401);
+  }
+
+  const statements = insertSession(ctx.env, user.id, session);
+  statements.push(ctx.env.DB.prepare("DELETE FROM auth_attempts WHERE key = ?").bind(`e:${await sha256Hex(email)}`));
+  if (!HASH_V2_RE.test(user.password_hash)) {
+    const upgraded = await toStoredHash(user.password_hash);
+    if (upgraded) {
+      statements.push(ctx.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(upgraded, user.id));
+    }
+  }
+  await ctx.env.DB.batch(statements);
+  return ok(ctx, { user: { id: user.id, email: user.email, role: user.role } }, 201);
 }
 
+/** Records a failed attempt for flows that check a secret in the BFF (setup code, invites). */
 async function loginFail(request: Request, ctx: Ctx): Promise<Response> {
   const body = await readBody(request, ["email", "ip_key"]);
   const email = body ? normalizeEmail(body.email) : null;
@@ -228,42 +353,8 @@ async function loginFail(request: Request, ctx: Ctx): Promise<Response> {
   if (!body || !email || !ipKey || !HEX64_RE.test(ipKey)) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   }
-  const emailKey = `e:${await sha256Hex(email)}`;
-  await ctx.env.DB.batch([
-    ctx.env.DB.prepare("INSERT INTO auth_attempts (key) VALUES (?)").bind(emailKey),
-    ctx.env.DB.prepare("INSERT INTO auth_attempts (key) VALUES (?)").bind(`i:${ipKey}`),
-    ctx.env.DB.prepare("DELETE FROM auth_attempts WHERE at < datetime('now', '-1 day')"),
-  ]);
+  await recordFailure(ctx.env, email, ipKey);
   return ok(ctx, { recorded: true });
-}
-
-async function createSession(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "token_hash", "user_agent", "ip_hash"]);
-  const userId = body ? str(body.user_id, 64) : null;
-  const tokenHash = body ? str(body.token_hash, 64) : null;
-  if (!body || !userId || !ID_RE.test(userId) || !tokenHash || !HEX64_RE.test(tokenHash)) {
-    return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  }
-  const userAgent = typeof body.user_agent === "string" ? body.user_agent.slice(0, 200) : null;
-  const ipHash = typeof body.ip_hash === "string" && HEX64_RE.test(body.ip_hash) ? body.ip_hash : null;
-
-  const user = await ctx.env.DB.prepare("SELECT id, email, status FROM users WHERE id = ?")
-    .bind(userId)
-    .first<{ id: string; email: string; status: string }>();
-  if (!user || user.status !== "active") {
-    return fail(ctx, "UNAUTHORIZED", "Account is not available.", 401);
-  }
-
-  await ctx.env.DB.batch([
-    ctx.env.DB.prepare(
-      `INSERT INTO sessions (id, user_id, expires_at, user_agent, ip_hash)
-       VALUES (?, ?, datetime('now', ?), ?, ?)`,
-    ).bind(tokenHash, userId, `+${SESSION_ABSOLUTE_SECONDS} seconds`, userAgent, ipHash),
-    ctx.env.DB.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").bind(userId),
-    ctx.env.DB.prepare("DELETE FROM auth_attempts WHERE key = ?").bind(`e:${await sha256Hex(user.email)}`),
-    ctx.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND expires_at <= datetime('now')").bind(userId),
-  ]);
-  return ok(ctx, { expires_in: SESSION_ABSOLUTE_SECONDS }, 201);
 }
 
 async function verifySession(request: Request, ctx: Ctx): Promise<Response> {
@@ -272,24 +363,9 @@ async function verifySession(request: Request, ctx: Ctx): Promise<Response> {
   if (!tokenHash || !HEX64_RE.test(tokenHash)) {
     return fail(ctx, "UNAUTHORIZED", "Session is not valid.", 401);
   }
-
-  const row = await ctx.env.DB.prepare(
-    `SELECT u.id AS id, u.email AS email, u.role AS role
-     FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = ? AND u.status = 'active'
-       AND s.expires_at > datetime('now')
-       AND s.last_seen_at > datetime('now', ?)`,
-  )
-    .bind(tokenHash, `-${SESSION_IDLE_SECONDS} seconds`)
-    .first<{ id: string; email: string; role: string }>();
-  if (!row) return fail(ctx, "UNAUTHORIZED", "Session is not valid.", 401);
-
-  await ctx.env.DB.prepare(
-    "UPDATE sessions SET last_seen_at = datetime('now') WHERE id = ? AND last_seen_at < datetime('now', '-60 seconds')",
-  )
-    .bind(tokenHash)
-    .run();
-  return ok(ctx, { user: { id: row.id, email: row.email, role: row.role } });
+  const actor = await actorFromHash(ctx.env, tokenHash);
+  if (!actor) return fail(ctx, "UNAUTHORIZED", "Session is not valid.", 401);
+  return ok(ctx, { user: { id: actor.id, email: actor.email, role: actor.role } });
 }
 
 async function revokeSession(request: Request, ctx: Ctx): Promise<Response> {
@@ -302,13 +378,10 @@ async function revokeSession(request: Request, ctx: Ctx): Promise<Response> {
   return ok(ctx, { revoked: true });
 }
 
-async function createInvite(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id", "ttl_hours"]);
-  const actorId = body ? str(body.actor_id, 64) : null;
-  if (!body || !actorId || !ID_RE.test(actorId)) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  if (!(await requireActiveOwner(ctx.env, actorId))) {
-    return fail(ctx, "FORBIDDEN", "Only an owner can invite users.", 403);
-  }
+async function createInvite(request: Request, ctx: Ctx, self: Actor): Promise<Response> {
+  const body = await readBody(request, ["ttl_hours"]);
+  if (!body) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  if (self.role !== "owner") return fail(ctx, "FORBIDDEN", "Only an owner can invite users.", 403);
 
   const ttl = typeof body.ttl_hours === "number" ? body.ttl_hours : 72;
   if (!Number.isInteger(ttl) || ttl < 1 || ttl > MAX_INVITE_TTL_HOURS) {
@@ -320,18 +393,13 @@ async function createInvite(request: Request, ctx: Ctx): Promise<Response> {
   await ctx.env.DB.prepare(
     "INSERT INTO invites (code_hash, created_by, expires_at) VALUES (?, ?, datetime('now', ?))",
   )
-    .bind(await sha256Hex(code), actorId, `+${ttl} hours`)
+    .bind(await sha256Hex(code), self.id, `+${ttl} hours`)
     .run();
   return ok(ctx, { code, expires_in_hours: ttl }, 201);
 }
 
-async function listUsers(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id"]);
-  const actorId = body ? str(body.actor_id, 64) : null;
-  if (!actorId || !ID_RE.test(actorId)) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  if (!(await requireActiveOwner(ctx.env, actorId))) {
-    return fail(ctx, "FORBIDDEN", "Only an owner can list users.", 403);
-  }
+async function listUsers(ctx: Ctx, self: Actor): Promise<Response> {
+  if (self.role !== "owner") return fail(ctx, "FORBIDDEN", "Only an owner can list users.", 403);
   const result = await ctx.env.DB.prepare(
     `SELECT id, email, role, status, created_at, last_login_at, monthly_credit_limit,
             (SELECT COALESCE(SUM(credits), 0) FROM usage_events e
@@ -342,68 +410,77 @@ async function listUsers(request: Request, ctx: Ctx): Promise<Response> {
 }
 
 /**
- * Change an account's email and/or password hash. The BFF has already verified the current
- * password. A password change signs out every other session of the account.
+ * Change the signed-in account's email and/or password. Requires a proof of the current
+ * password, checked here. A password change signs out every other session of the account.
  */
-async function updateAccount(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["user_id", "email", "password_hash", "keep_token_hash"]);
-  const userId = body ? str(body.user_id, 64) : null;
-  if (!body || !userId || !ID_RE.test(userId)) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+async function updateAccount(request: Request, ctx: Ctx, self: Actor): Promise<Response> {
+  const body = await readBody(request, ["current_proof", "ip_key", "email", "password_hash"]);
+  if (!body) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  const proof = str(body.current_proof, 256);
+  const ipKey = str(body.ip_key, 64);
+  if (!proof || !PROOF_RE.test(proof) || !ipKey || !HEX64_RE.test(ipKey)) {
+    return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
+  }
 
   const email = body.email === undefined ? undefined : normalizeEmail(body.email);
   if (email === null) return fail(ctx, "VALIDATION_ERROR", "A valid email is required.", 422, "email");
-  const passwordHash = body.password_hash === undefined ? undefined : str(body.password_hash, 512);
-  if (passwordHash !== undefined && (!passwordHash || !HASH_RE.test(passwordHash))) {
-    return fail(ctx, "VALIDATION_ERROR", "Invalid credential payload.", 422, "password");
+  let storedHash: string | undefined;
+  if (body.password_hash !== undefined) {
+    const encoded = str(body.password_hash, 512);
+    const converted = encoded ? await toStoredHash(encoded) : null;
+    if (!converted) return fail(ctx, "VALIDATION_ERROR", "Invalid credential payload.", 422, "password");
+    storedHash = converted;
   }
-  if (email === undefined && passwordHash === undefined) {
+  if (email === undefined && storedHash === undefined) {
     return fail(ctx, "VALIDATION_ERROR", "Nothing to update.", 422);
   }
-  const keepHash = typeof body.keep_token_hash === "string" && HEX64_RE.test(body.keep_token_hash) ? body.keep_token_hash : "";
 
-  const user = await ctx.env.DB.prepare("SELECT id, role, status FROM users WHERE id = ?")
-    .bind(userId)
-    .first<{ id: string; role: string; status: string }>();
+  if (await isLocked(ctx.env, self.email, ipKey)) {
+    return fail(ctx, "AUTH_LOCKED", "Too many attempts. Try again in a few minutes.", 429);
+  }
+  const user = await ctx.env.DB.prepare("SELECT id, email, password_hash, role, status FROM users WHERE id = ?")
+    .bind(self.id)
+    .first<UserRow>();
   if (!user || user.status !== "active") return fail(ctx, "UNAUTHORIZED", "Account is not available.", 401);
+  if (!(await proofMatches(user.password_hash, proof))) {
+    await recordFailure(ctx.env, self.email, ipKey);
+    return fail(ctx, "AUTH_INVALID", "Your current password is incorrect.", 403);
+  }
 
   if (email !== undefined) {
     const taken = await ctx.env.DB.prepare("SELECT id FROM users WHERE email = ? AND id != ?")
-      .bind(email, userId)
+      .bind(email, self.id)
       .first<{ id: string }>();
     if (taken) return fail(ctx, "EMAIL_TAKEN", "An account with this email already exists.", 409, "email");
   }
 
   const statements: D1PreparedStatement[] = [];
-  if (email !== undefined) statements.push(ctx.env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email, userId));
-  if (passwordHash !== undefined) {
+  if (email !== undefined) statements.push(ctx.env.DB.prepare("UPDATE users SET email = ? WHERE id = ?").bind(email, self.id));
+  if (storedHash !== undefined) {
     statements.push(
-      ctx.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(passwordHash, userId),
-      ctx.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").bind(userId, keepHash),
+      ctx.env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(storedHash, self.id),
+      ctx.env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND id != ?").bind(self.id, self.sessionHash),
     );
   }
   await ctx.env.DB.batch(statements);
 
   const updated = await ctx.env.DB.prepare("SELECT id, email, role FROM users WHERE id = ?")
-    .bind(userId)
+    .bind(self.id)
     .first<{ id: string; email: string; role: string }>();
   return ok(ctx, { user: updated });
 }
 
-async function setUserStatus(request: Request, ctx: Ctx): Promise<Response> {
-  const body = await readBody(request, ["actor_id", "user_id", "status"]);
-  const actorId = body ? str(body.actor_id, 64) : null;
+async function setUserStatus(request: Request, ctx: Ctx, self: Actor): Promise<Response> {
+  const body = await readBody(request, ["user_id", "status"]);
   const userId = body ? str(body.user_id, 64) : null;
   const next = body?.status;
-  if (
-    !body || !actorId || !userId || !ID_RE.test(actorId) || !ID_RE.test(userId) ||
-    (next !== "active" && next !== "disabled")
-  ) {
+  if (!body || !userId || !ID_RE.test(userId) || (next !== "active" && next !== "disabled")) {
     return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   }
-  if (!(await requireActiveOwner(ctx.env, actorId))) {
+  if (self.role !== "owner") {
     return fail(ctx, "FORBIDDEN", "Only an owner can change account status.", 403);
   }
-  if (actorId === userId) {
+  if (self.id === userId) {
     return fail(ctx, "FORBIDDEN", "You cannot change your own account status.", 403);
   }
   const target = await ctx.env.DB.prepare("SELECT role FROM users WHERE id = ?")

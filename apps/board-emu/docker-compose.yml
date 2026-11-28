@@ -4,14 +4,16 @@ services:
       context: ../..
       dockerfile: apps/board-emu/Dockerfile
     container_name: kirodesk-emu-node-1
+    # Loopback only: the emulator is reached through the relay, like a real board.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       KIRO_ENGINE_MODE: ${KIRO_ENGINE_MODE:-local}
       KIRO_MAX_RUNS_PER_SESSION: ${KIRO_MAX_RUNS_PER_SESSION:-3}
       KIRO_TRUST_TOOLS: ${KIRO_TRUST_TOOLS:-read,glob,grep}
       KIRO_WORKSPACE_ROOT: /workspace
-      KIRODESK_OPERATOR_TOKEN: ${KIRODESK_OPERATOR_TOKEN:-dev-operator-token}
+      # No default: generate one, e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+      KIRODESK_OPERATOR_TOKEN: ${KIRODESK_OPERATOR_TOKEN:?Set KIRODESK_OPERATOR_TOKEN in apps/board-emu/.env}
       LOCAL_API_URL: http://127.0.0.1:8000
       CLOUD_RELAY_URL: ${CLOUD_RELAY_URL:-}
       DEVICE_TOKEN: ${DEVICE_TOKEN:-}

@@ -8,6 +8,9 @@ import { jsonBffError, validateCsrfBoundary } from "@/lib/bff";
 
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/** The signed-in user plus the raw session token the Worker uses to identify them. */
+export type AuthedUser = SessionUser & { sessionToken: string };
+
 export function ok(data: unknown, status = 200): NextResponse {
   return NextResponse.json(
     { ok: true, data, meta: { request_id: crypto.randomUUID().replace(/-/g, "") } },
@@ -38,16 +41,17 @@ export async function readJsonBody(
  */
 export async function withUser(
   request: NextRequest,
-  handler: (user: SessionUser) => Promise<NextResponse>,
+  handler: (user: AuthedUser) => Promise<NextResponse>,
 ): Promise<NextResponse> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     const csrf = validateCsrfBoundary(request);
     if (csrf) return csrf;
   }
   try {
-    const user = await userFromToken(tokenFromRequest(request));
-    if (!user) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
-    return await handler(user);
+    const token = tokenFromRequest(request);
+    const user = await userFromToken(token);
+    if (!user || !token) return jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401);
+    return await handler({ ...user, sessionToken: token });
   } catch (err) {
     if (err instanceof AuthBackendError) {
       return jsonBffError("AUTH_UNAVAILABLE", "Account service is unavailable.", 503);
@@ -56,13 +60,14 @@ export async function withUser(
   }
 }
 
-/** Call a Worker route with the account id; map Worker failures to safe client errors. */
+/** Call a user-scoped Worker route as this user; map Worker failures to safe client errors. */
 export async function callForUser<T = Record<string, unknown>>(
   path: string,
-  user: SessionUser,
+  user: AuthedUser,
   extra: Record<string, unknown> = {},
 ): Promise<{ response: NextResponse | null; data: T | null; status: number }> {
-  const result = await authCall<T>(path, { user_id: user.id, ...extra });
+  const result = await authCall<T>(path, extra, "POST", user.sessionToken);
+  if (result.status === 401) return { response: jsonBffError("AUTH_REQUIRED", "Sign in to continue.", 401), data: null, status: 401 };
   if (result.status === 404) return { response: jsonBffError("NOT_FOUND", "Not found.", 404), data: null, status: 404 };
   if (result.status === 409) return { response: jsonBffError(result.code ?? "CONFLICT", "Request conflicts with the current state.", 409), data: null, status: 409 };
   if (result.status === 422) return { response: jsonBffError("VALIDATION_ERROR", "Invalid request.", 422), data: null, status: 422 };
