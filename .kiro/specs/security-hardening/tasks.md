@@ -27,4 +27,4 @@
   - [x] 5.3 JSON-only mutating proxy requests; record usage on stream cancel
 - [x] 6. board-emu defaults (R6)
 - [x] 7. Verification: pytest (145 passed), tsc for web and cloud, local Worker end-to-end test (45 checks) and BFF end-to-end test (28 checks). `next build` compiles, type-checks and renders; its final trace step fails only on this Windows machine, so the build is confirmed on Vercel.
-- [ ] 8. Rollout (R7): migration, token rotation, deploy Worker and Vercel, smoke test
+- [x] 8. Rollout (R7): migration 0007 applied to remote D1, operator token rotated on the Worker and Vercel, Worker deployed (version 8d50151c), web deployed to production, smoke test passed
