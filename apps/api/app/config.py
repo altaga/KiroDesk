@@ -23,7 +23,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    kiro_engine_mode: EngineMode = EngineMode.MOCK
+    kiro_engine_mode: EngineMode = EngineMode.LOCAL
     kiro_max_runs_per_session: int = Field(default=3, ge=1, le=50)
     kiro_engine: Literal["v2", "v3"] = "v3"
     kiro_default_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")

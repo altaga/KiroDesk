@@ -149,7 +149,7 @@ def test_agent_routes_require_auth_and_reject_unexpected_fields(tmp_path: Path) 
     app = create_app()
     settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )

@@ -1,4 +1,4 @@
-"""Async execution orchestrator for mock, local Ollama, and headless kiro-cli."""
+"""Async execution orchestrator for local Ollama and headless kiro-cli."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ import httpx
 from app.config import Settings
 from app.edge.monitor import get_node_metrics
 from app.kiro.guard import SessionRunGuard, is_test_environment
-from app.kiro.mock import MockKiroEngine
 from app.kiro.projects import resolve_project_root
 from app.kiro.agent_admin import ensure_generated_agent
 from app.kiro.agents import require_known_agent, validate_approval_tokens
@@ -279,18 +278,11 @@ def _format_board_health_report(metrics: dict[str, Any], prompt: str) -> str:
 
 
 class KiroRunner:
-    """Dispatches KiroDesk turns to mock, local Ollama, or headless kiro-cli."""
+    """Dispatches KiroDesk turns to local Ollama or headless kiro-cli."""
 
-    def __init__(
-        self,
-        settings: Settings,
-        guard: SessionRunGuard,
-        *,
-        mock_engine: MockKiroEngine | None = None,
-    ) -> None:
+    def __init__(self, settings: Settings, guard: SessionRunGuard) -> None:
         self._settings = settings
         self._guard = guard
-        self._mock_engine = mock_engine or MockKiroEngine()
 
     def resolve_mode(self, request: KiroRunRequest) -> EngineMode:
         """Determine effective engine mode for a request."""
@@ -301,7 +293,7 @@ class KiroRunner:
         if is_test_environment() and not allow_live_in_tests:
             raise KiroEngineError(
                 code="KIRO_TEST_LOCK",
-                message="Live kiro-cli execution is blocked during automated tests; use mock mode.",
+                message="Live kiro-cli execution is blocked during automated tests; use local mode.",
                 status_code=403,
             )
 
@@ -387,9 +379,6 @@ class KiroRunner:
     ) -> AsyncIterator[KiroProgressEvent]:
         """Run synchronous preflight/budget checks before returning the event stream."""
         mode = self.resolve_mode(request)
-
-        if mode == EngineMode.MOCK:
-            return self._mock_engine.stream(request)
 
         if mode == EngineMode.LOCAL:
             return self._stream_local_ollama(request)

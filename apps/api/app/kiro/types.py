@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class EngineMode(str, Enum):
     """Supported execution modes for KiroDesk turns."""
 
-    MOCK = "mock"
     LOCAL = "local"
     KIRO_CLI = "kiro_cli"
 
@@ -71,7 +70,7 @@ class KiroRunRequest(BaseModel):
 
 
 class KiroProgressEvent(BaseModel):
-    """Unified progress envelope emitted by mock, local, and kiro_cli engines."""
+    """Unified progress envelope emitted by the local and kiro_cli engines."""
 
     type: KiroEventType
     mode: EngineMode

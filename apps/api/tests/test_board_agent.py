@@ -6,7 +6,6 @@ import importlib.util
 import json
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -60,12 +59,16 @@ def test_validate_proxy_path_enforces_health_and_api_prefix() -> None:
 async def test_handle_proxy_frame_blocks_bad_paths_and_forwards_valid() -> None:
     desk_agent = _load_desk_agent()
 
-    mock_client = AsyncMock(spec=httpx.AsyncClient)
-    mock_client.request.return_value = httpx.Response(
-        status_code=200,
-        headers={"content-type": "application/json", "x-request-id": "req-1"},
-        text='{"ok":true}',
-    )
+    received: list[dict[str, str]] = []
+
+    async def edge_api(scope: dict, receive: object, send: object) -> None:
+        """Minimal ASGI edge API that records the headers it actually receives."""
+        received.append({k.decode(): v.decode() for k, v in scope["headers"]})
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", b"application/json"), (b"x-request-id", b"req-1")]})
+        await send({"type": "http.response.body", "body": b'{"ok":true}'})
+
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=edge_api))
 
     blocked = await desk_agent.handle_proxy_frame(
         {
@@ -75,13 +78,13 @@ async def test_handle_proxy_frame_blocks_bad_paths_and_forwards_valid() -> None:
             "headers": {},
             "body": "",
         },
-        mock_client,
+        client,
         "http://127.0.0.1:8000",
         operator_token="op-secret",
     )
     assert blocked["status"] == 403
     assert json.loads(blocked["body"])["error"]["code"] == "FORBIDDEN_PROXY_PATH"
-    mock_client.request.assert_not_called()
+    assert received == []
 
     ok_reply = await desk_agent.handle_proxy_frame(
         {
@@ -91,11 +94,12 @@ async def test_handle_proxy_frame_blocks_bad_paths_and_forwards_valid() -> None:
             "headers": {"accept": "application/json", "authorization": "Bearer spoofed"},
             "body": "",
         },
-        mock_client,
+        client,
         "http://127.0.0.1:8000",
         operator_token="op-secret",
     )
     assert ok_reply["status"] == 200
     assert ok_reply["id"] == "req-1"
-    call_kwargs = mock_client.request.call_args.kwargs
-    assert call_kwargs["headers"]["authorization"] == "Bearer op-secret"
+    assert len(received) == 1
+    assert received[0]["authorization"] == "Bearer op-secret"
+    await client.aclose()

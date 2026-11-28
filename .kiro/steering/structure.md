@@ -22,14 +22,14 @@ KiroDesk/
 │   │   │   ├── devices/      # Node identity, capabilities, pairing claim flow
 │   │   │   ├── edge/         # Files, CLI, services, preview, identity, monitor
 │   │   │   ├── jobs/         # Persistent background tasks
-│   │   │   ├── kiro/         # Headless kiro-cli runner, NDJSON parser, mock, guard, .kiro inspector
+│   │   │   ├── kiro/         # Headless kiro-cli runner, NDJSON parser, guard, .kiro inspector
 │   │   │   ├── ops/          # Health and diagnostics
-│   │   │   ├── router/       # Hybrid tier selector (mock / local Ollama / kiro_cli) and compression
+│   │   │   ├── router/       # Hybrid tier selector (local Ollama / kiro_cli) and compression
 │   │   │   ├── sessions/     # Session history and state
 │   │   │   ├── setup/        # First-run bootstrap
 │   │   │   ├── telemetry/    # Latency, mode, and credit-saving metrics
 │   │   │   └── vault/        # Encrypted secret injection (never logged)
-│   │   └── tests/            # pytest suite (forced KIRO_ENGINE_MODE=mock)
+│   │   └── tests/            # pytest suite (forced KIRO_ENGINE_MODE=local)
 │   ├── board-agent/          # Outbound WebSocket proxy daemon
 │   ├── board-emu/            # Reproducible Docker x86_64 node environment
 │   ├── board-mcp/            # Read-only board telemetry MCP server (used by kd-board-ops)

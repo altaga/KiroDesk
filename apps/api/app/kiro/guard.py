@@ -52,7 +52,7 @@ class SessionRunGuard:
         if is_test_environment() and not allow_live_in_tests:
             raise KiroEngineError(
                 code="KIRO_TEST_LOCK",
-                message="Live kiro-cli execution is blocked during automated tests; use mock mode.",
+                message="Live kiro-cli execution is blocked during automated tests; use local mode.",
                 status_code=403,
             )
 
@@ -63,7 +63,7 @@ class SessionRunGuard:
                     code="KIRO_RUN_LIMIT_REACHED",
                     message=(
                         f"Session limit of {self._max_runs} kiro_cli runs reached; "
-                        "switch to local or mock mode."
+                        "switch to local mode."
                     ),
                     status_code=429,
                     retryable=False,

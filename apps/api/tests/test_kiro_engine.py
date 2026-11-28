@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +13,6 @@ from pydantic import ValidationError
 from app.config import Settings, get_settings
 from app.edge.monitor import get_node_metrics
 from app.kiro.guard import SessionRunGuard
-from app.kiro.mock import MockKiroEngine
 from app.kiro.ndjson import parse_ndjson_line, tail_ndjson_file
 from app.kiro.routes import get_run_guard
 from app.kiro.runner import KiroRunner, build_child_env, build_kiro_argv
@@ -36,17 +34,17 @@ def _make_workspace(root: Path) -> Path:
     return root
 
 
-def test_settings_default_mock_and_fail_closed_on_invalid_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_default_local_and_fail_closed_on_invalid_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KIRO_ENGINE_MODE", raising=False)
     settings = Settings(_env_file=None)
-    assert settings.kiro_engine_mode == EngineMode.MOCK
+    assert settings.kiro_engine_mode == EngineMode.LOCAL
     assert settings.trust_tools_list() == ["fs_read", "grep", "glob"]
 
     monkeypatch.setenv("KIRO_ENGINE_MODE", "unknown_mode")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
 
-    monkeypatch.setenv("KIRO_ENGINE_MODE", "mock")
+    monkeypatch.setenv("KIRO_ENGINE_MODE", "local")
     monkeypatch.setenv("KIRO_TRUST_TOOLS", "fs_read,*")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
@@ -55,7 +53,6 @@ def test_settings_default_mock_and_fail_closed_on_invalid_mode(monkeypatch: pyte
 def test_session_run_guard_test_lock_and_limit() -> None:
     guard = SessionRunGuard(max_runs_per_session=2)
 
-    assert guard.acquire("sess-1", EngineMode.MOCK) == 0
     assert guard.acquire("sess-1", EngineMode.LOCAL) == 0
 
     with pytest.raises(KiroEngineError) as exc_lock:
@@ -126,18 +123,6 @@ async def test_tail_ndjson_file_handles_partial_writes(tmp_path: Path) -> None:
     assert [ev.summary for ev in events] == ["step 1", "step 2"]
 
 
-@pytest.mark.asyncio
-async def test_mock_engine_emits_schema_parity_and_zero_credits() -> None:
-    engine = MockKiroEngine()
-    req = KiroRunRequest(session_id="demo_1", prompt="Build health check")
-    events = [ev async for ev in engine.stream(req)]
-
-    assert len(events) >= 4
-    assert events[-1].type == KiroEventType.RESULT
-    assert events[-1].payload["credits_used"] == 0
-    assert events[-1].payload["exit_code"] == 0
-
-
 def test_build_kiro_argv_and_sanitized_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("UNRELATED_SECRET", "top-secret-value")
 
@@ -204,7 +189,7 @@ async def test_runner_fail_closed_auth_and_missing_binary(
 
 
 @pytest.mark.asyncio
-async def test_runner_mocked_subprocess_streams_stdout_json_lines(
+async def test_runner_subprocess_streams_stdout_json_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _make_workspace(tmp_path)
@@ -259,7 +244,7 @@ async def test_runner_mocked_subprocess_streams_stdout_json_lines(
         captured_argv.extend(argv)
         return _FakeProc()
 
-    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(side_effect=_fake_exec))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", _fake_exec)
 
     settings = Settings(
         _env_file=None,
@@ -301,12 +286,12 @@ def test_specs_fs_listing_and_traversal_rejection(tmp_path: Path) -> None:
         assert exc.value.code == "INVALID_KIRO_PATH"
 
 
-def test_api_routes_auth_request_id_and_mock_sse(tmp_path: Path) -> None:
+def test_api_routes_auth_request_id_and_sse(tmp_path: Path) -> None:
     _make_workspace(tmp_path)
     app = create_app()
     test_settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )
@@ -329,7 +314,7 @@ def test_api_routes_auth_request_id_and_mock_sse(tmp_path: Path) -> None:
 
     status_resp = client.get("/api/kiro/status?session_id=s1", headers=headers)
     assert status_resp.status_code == 200
-    assert status_resp.json()["data"]["mode"] == "mock"
+    assert status_resp.json()["data"]["mode"] == "local"
     assert status_resp.json()["data"]["session"]["remaining"] == 3
 
     ws_resp = client.get("/api/kiro/workspace", headers=headers)
@@ -590,7 +575,10 @@ async def test_ndjson_and_runner_parse_kiro_v3_stream_json_without_duplication(
         async def wait(self) -> int:
             return 0
 
-    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(return_value=_FakeProc()))
+    async def _fake_exec(*_argv: str, **_kwargs: object) -> _FakeProc:
+        return _FakeProc()
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", _fake_exec)
 
     settings = Settings(
         _env_file=None,
@@ -610,7 +598,7 @@ def test_api_security_headers_and_body_size_limit(tmp_path: Path) -> None:
     app = create_app()
     test_settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )

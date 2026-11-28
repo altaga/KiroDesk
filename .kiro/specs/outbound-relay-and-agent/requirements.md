@@ -29,4 +29,4 @@ This specification defines the zero-inbound-port connectivity architecture for K
 **User Story:** As a developer or judge, I want a Dockerized `x86_64` node emulator running the edge API and outbound agent so the architecture can be verified locally without physical hardware.
 
 #### Acceptance Criteria
-1. WHEN starting `apps/board-emu` with Docker Compose, THE SYSTEM SHALL boot `apps/api` in `KIRO_ENGINE_MODE=mock` on port `8000` and optionally launch `desk_agent.py` when `CLOUD_RELAY_URL` and `DEVICE_TOKEN` are provided.
+1. WHEN starting `apps/board-emu` with Docker Compose, THE SYSTEM SHALL boot `apps/api` in `KIRO_ENGINE_MODE=local` on port `8000` and optionally launch `desk_agent.py` when `CLOUD_RELAY_URL` and `DEVICE_TOKEN` are provided.

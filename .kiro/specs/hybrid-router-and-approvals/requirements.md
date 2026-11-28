@@ -7,13 +7,13 @@ This specification defines the hybrid routing layer (`app/router/`), safety guar
 ## Requirements
 
 ### Requirement 1: Hybrid Intent Routing & Credit Conservation
-**User Story:** As an operator, I want lightweight prompts handled locally and heavy engineering prompts routed to `kiro_cli` (or `mock` in dev/test) so Kiro credits are conserved without manual micromanagement.
+**User Story:** As an operator, I want lightweight prompts handled locally and heavy engineering prompts routed to `kiro_cli` so Kiro credits are conserved without manual micromanagement.
 
 #### Acceptance Criteria
 1. WHEN a caller specifies an explicit `mode_override`, THE SYSTEM SHALL select that requested mode and mark `was_manual_override = true`.
 2. WHEN no override is supplied and the prompt is a short greeting, translation, or formatting request, THE SYSTEM SHALL classify `recommended_live_mode = local` and record `estimated_credits_saved = 1`.
 3. WHEN no override is supplied and the prompt requests code architecture, debugging, refactoring, or spec-driven engineering, THE SYSTEM SHALL classify `recommended_live_mode = kiro_cli` and record `estimated_credits_saved = 0`.
-4. WHEN `default_mode` is `mock` and no override is supplied, THE SYSTEM SHALL keep `target_mode = mock` while returning `recommended_live_mode` for routing telemetry.
+4. WHEN `default_mode` is `local` and no override is supplied, THE SYSTEM SHALL keep `target_mode = local` while returning `recommended_live_mode` for routing telemetry.
 
 ### Requirement 2: Context Compression
 **User Story:** As an operator, I want older conversation turns compacted before invoking remote engines so token and credit usage remains predictable.

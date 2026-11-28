@@ -125,7 +125,7 @@ def test_shipped_guard_hook_is_protected(ws: Path) -> None:
 
 
 def test_http_surface_requires_the_operator_token_and_roundtrips(ws: Path) -> None:
-    settings = Settings(_env_file=None, kiro_engine_mode=EngineMode.MOCK, kiro_workspace_root=ws, kirodesk_operator_token="op-secret-token")
+    settings = Settings(_env_file=None, kiro_engine_mode=EngineMode.LOCAL, kiro_workspace_root=ws, kirodesk_operator_token="op-secret-token")
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_run_guard] = lambda: SessionRunGuard(max_runs_per_session=3)

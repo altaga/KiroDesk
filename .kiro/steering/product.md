@@ -15,7 +15,7 @@ KiroDesk is an upgrade of Kiro for data sovereignty: it runs Kiro on an edge Lin
 ## Core Principles
 
 - **Human-in-the-loop safety:** Destructive shell commands, file patches, and deployments require explicit human approval in the UI.
-- **Zero-cost dev & test discipline:** Local Ollama and an explicit `mock` engine mode allow full UI, relay, and test-suite execution without consuming Kiro credits.
+- **Zero-cost dev & test discipline:** Local Ollama (`local` engine mode, the default) handles development and lightweight turns without consuming Kiro credits.
 - **Strict secret isolation:** Credentials, `KIRO_API_KEY`, and vault secrets remain on the server/worker boundary and are never exposed to the browser or printed in logs.
 
 ## Secrets in reports

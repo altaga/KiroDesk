@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +16,6 @@ from app.kiro.agents import (
     validate_approval_tokens,
 )
 from app.kiro.guard import SessionRunGuard
-from app.kiro.mock import MockKiroEngine
 from app.kiro.normalizer import StreamNormalizer
 from app.kiro.routes import get_run_guard
 from app.kiro.runner import KiroRunner, build_kiro_argv
@@ -303,7 +301,7 @@ async def test_runner_halts_on_question_and_reports_resumable_session(
         captured.extend(argv)
         return _Proc()
 
-    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(side_effect=_fake_exec))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", _fake_exec)
 
     settings = Settings(_env_file=None, kiro_engine_mode=EngineMode.KIRO_CLI, kiro_workspace_root=tmp_path)
     guard = SessionRunGuard(max_runs_per_session=3)
@@ -354,41 +352,12 @@ async def test_runner_rejects_unknown_agent_and_shell_approval_before_spending(
     assert guard.used("bad") == 0
 
 
-@pytest.mark.asyncio
-async def test_mock_engine_gates_spec_mode_then_resumes_to_completion() -> None:
-    engine = MockKiroEngine()
-    first = [ev async for ev in engine.stream(KiroRunRequest(session_id="m1", prompt="Feature", mode="spec"))]
-    assert first[-1].payload["status"] == "awaiting_input"
-    assert any(ev.type == KiroEventType.INTERACTION for ev in first)
-    resume_id = first[-1].payload["kiro_session_id"]
-
-    second = [
-        ev
-        async for ev in engine.stream(
-            KiroRunRequest(session_id="m1", prompt="Build a Feature", mode="spec", resume_id=resume_id)
-        )
-    ]
-    assert second[-1].payload["status"] == "completed"
-    assert second[-1].payload["kiro_session_id"] == resume_id
-
-    write = [ev async for ev in engine.stream(KiroRunRequest(session_id="m2", prompt="Draft", agent="kd-spec-writer"))]
-    gate = next(ev for ev in write if ev.type == KiroEventType.INTERACTION)
-    assert gate.payload["approve_token"] == "fs_write"
-    approved = [
-        ev
-        async for ev in engine.stream(
-            KiroRunRequest(session_id="m2", prompt="Approved", agent="kd-spec-writer", approve_tools=["fs_write"])
-        )
-    ]
-    assert approved[-1].payload["status"] == "completed"
-
-
 def test_capabilities_route_lists_agents_models_and_policy(tmp_path: Path) -> None:
     _workspace(tmp_path)
     app = create_app()
     settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )

@@ -1,4 +1,4 @@
-export type EngineMode = "mock" | "local" | "kiro_cli";
+export type EngineMode = "local" | "kiro_cli";
 
 export type KiroEventType =
   | "progress"

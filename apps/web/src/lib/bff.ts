@@ -254,8 +254,8 @@ export async function proxyToEdgeApi(
         const parsed: unknown = JSON.parse(bodyText);
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
           const record = parsed as Record<string, unknown>;
-          // Anything not explicitly free (mock/local) may spend Kiro credits, including router-chosen "auto".
-          liveKiroRun = record.mode_override !== "mock" && record.mode_override !== "local";
+          // Anything not explicitly free (local) may spend Kiro credits, including router-chosen "auto".
+          liveKiroRun = record.mode_override !== "local";
           if (typeof record.session_id === "string") {
             record.session_id = scopeSessionId(user.id, record.session_id);
             bodyText = JSON.stringify(record);

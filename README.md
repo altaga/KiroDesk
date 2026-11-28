@@ -24,21 +24,19 @@ flowchart TB
   API --> Router["Hybrid Router (intent + context compaction)"]
 
   Router -->|"Lightweight turns (0 credits)"| Ollama["Local Ollama (qwen2.5:1.5b)"]
-  Router -->|"Dev & automated tests (0 credits)"| Mock["MockKiroEngine (schema-identical stream)"]
   Router -->|"Engineering turns"| Kiro["kiro-cli 3.5 headless (--output-format stream-json)"]
 
   Ollama --> Stream["SSE Progress Timeline + Human Approval Gates"]
-  Mock --> Stream
   Kiro --> Stream
 ```
 
 ### Key Planes
 
-- **`apps/api` (Edge FastAPI Service):** Runs directly on the target Linux/ARM64 host or inside Docker `board-emu`. Exposes `app/kiro/` (`KiroRunner`, ACP/NDJSON parser, `MockKiroEngine`, `SessionRunGuard`, `.kiro/` inspector), `app/router/` (intent classifier & history compaction), `app/chat/` (safety guardrails & human approvals), and `app/edge/` (host OS/arch/CPU/disk metrics & path-safe workspace browser).
+- **`apps/api` (Edge FastAPI Service):** Runs directly on the target Linux/ARM64 host or inside Docker `board-emu`. Exposes `app/kiro/` (`KiroRunner`, ACP/NDJSON parser, `SessionRunGuard`, `.kiro/` inspector), `app/router/` (intent classifier & history compaction), `app/chat/` (safety guardrails & human approvals), and `app/edge/` (host OS/arch/CPU/disk metrics & path-safe workspace browser).
 - **`apps/board-agent` (Outbound Proxy Daemon):** Dials **out** over WebSocket to `DeviceRelay` (`X-Device-Token`), enforces loopback-only `LOCAL_API_URL` and `/health` + `/api/*` path allowlists, and injects the local operator bearer token on the host.
 - **`apps/cloud` (Cloudflare Control Plane):** Cloudflare Worker + D1 (`kiro-desk`) + Durable Object `DeviceRelay`. Stores SHA-256 token hashes (`token_hash`) only, exposes pairing/device endpoints, enforces strict exact-origin CORS (`Vary: Origin`), and fails closed (`503 DEVICE_OFFLINE` / `504 DEVICE_TIMEOUT`).
 - **`apps/web` (web app + Same-Origin BFF):** Next.js 15 App Router console backed by a `server-only` BFF at `/api/desk/[...path]`. Provides a `.kiro/` workspace inspector, edge telemetry card, hybrid mode selector, live NDJSON execution timeline, human approval queue, and workspace file browser.
-- **`apps/board-emu` (Reproducible Docker Node):** Containerized `x86_64` environment running `apps/api` in `mock` mode plus optional outbound `desk_agent.py`.
+- **`apps/board-emu` (Reproducible Docker Node):** Containerized `x86_64` environment running `apps/api` in `local` mode plus optional outbound `desk_agent.py`.
 - **`packages/shared` (`@kiro-desk/shared`):** Shared TypeScript DTO contracts aligned with `apps/api`.
 
 ---
@@ -52,7 +50,7 @@ KiroDesk tracks its own engineering rules, specifications, and automation direct
   - `tech.md` — Stack versions, `KIRO_ENGINE_MODE` contracts, BFF cookie/token isolation, and fail-closed invariants.
   - `structure.md` — Monorepo layout and single-writer module ownership.
 - **Specifications (`.kiro/specs/`):**
-  - `kiro-engine/` — Headless `kiro-cli` runner, ACP `stream-json` parser, `MockKiroEngine`, `SessionRunGuard`, and `.kiro/` inspector.
+  - `kiro-engine/` — Headless `kiro-cli` runner, ACP `stream-json` parser, `SessionRunGuard`, and `.kiro/` inspector.
   - `hybrid-router-and-approvals/` — Intent routing, history compaction, catastrophic-action guardrails, approval queue, and edge surface.
   - `outbound-relay-and-agent/` — Outbound WebSocket proxy, D1 schema, `DeviceRelay` Durable Object, and Docker `board-emu`.
   - `operator-cockpit-web/` — Same-origin Next.js BFF, CSRF boundary, and 3-column workstation UI.
@@ -64,12 +62,11 @@ KiroDesk tracks its own engineering rules, specifications, and automation direct
 
 ## Engine Modes & Credit Protection
 
-`KIRO_ENGINE_MODE` accepts strictly three values:
+`KIRO_ENGINE_MODE` accepts strictly two values:
 
 | Mode | Behavior | Credits Used |
 |---|---|---|
-| `mock` *(default)* | Emits deterministic `KiroProgressEvent` sequences for UI, relay, and CI testing | `0` |
-| `local` | Routes lightweight prompts to local Ollama (`OLLAMA_MODEL`, e.g., `qwen2.5:1.5b`) | `0` |
+| `local` *(default)* | Routes lightweight prompts to local Ollama (`OLLAMA_MODEL`, e.g., `qwen2.5:1.5b`) | `0` |
 | `kiro_cli` | Executes `kiro-cli chat --no-interactive --output-format stream-json --trust-workspace --trust-tools fs_read,grep,glob` | Metered |
 
 Safeguards built into `apps/api/app/kiro/`:
@@ -90,7 +87,7 @@ python -m venv .venv
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 cp .env.example .env
-# Set KIRODESK_OPERATOR_TOKEN in .env (keep KIRO_ENGINE_MODE=mock for zero-cost local dev)
+# Set KIRODESK_OPERATOR_TOKEN in .env (KIRO_ENGINE_MODE=local uses Ollama at zero Kiro cost)
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -128,7 +125,7 @@ For provisioning a headless Linux/ARM64 node—including authenticating `kiro-cl
 ## Verification & Tests
 
 ```bash
-# Edge API + board-agent unit & integration suite (forced KIRO_ENGINE_MODE=mock)
+# Edge API + board-agent unit & integration suite (forced KIRO_ENGINE_MODE=local)
 cd apps/api && python -m pytest tests -q
 
 # Cloud Worker TypeScript check

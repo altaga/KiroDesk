@@ -17,7 +17,7 @@ def test_listing_by_session_prefix_isolates_accounts(tmp_path: Path) -> None:
     app = create_app()
     settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )

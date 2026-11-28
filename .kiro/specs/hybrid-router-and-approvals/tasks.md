@@ -21,5 +21,5 @@
   - _Requirements: 1.1, 3.3, 4.1_
 
 - [x] 6. Add comprehensive unit and API integration tests
-  - Create `apps/api/tests/test_router_approvals_edge.py` verifying all endpoints, guardrails, approval transitions, and security boundaries under `KIRO_ENGINE_MODE=mock`.
+  - Create `apps/api/tests/test_router_approvals_edge.py` verifying all endpoints, guardrails, approval transitions, and security boundaries under `KIRO_ENGINE_MODE=local`.
   - _Requirements: 1.1–4.3_

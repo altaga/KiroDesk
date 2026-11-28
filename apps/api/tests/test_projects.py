@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,7 +29,7 @@ def _board(tmp_path: Path, with_root: bool = True) -> Settings:
     projects = tmp_path / "projects"
     return Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=default,
         kirodesk_projects_root=projects if with_root else None,
         kirodesk_operator_token="op-secret-token",
@@ -177,7 +176,7 @@ async def test_runner_executes_inside_the_selected_project(tmp_path: Path, monke
         seen["cwd"] = kwargs.get("cwd")
         return _Proc()
 
-    monkeypatch.setattr("asyncio.create_subprocess_exec", AsyncMock(side_effect=fake_exec))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", fake_exec)
     runner = KiroRunner(settings, SessionRunGuard(max_runs_per_session=3))
 
     _ = [e async for e in runner.start_stream(KiroRunRequest(session_id="s", prompt="hi", project="my-app", mode_override=EngineMode.KIRO_CLI), allow_live_in_tests=True)]

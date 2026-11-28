@@ -21,7 +21,7 @@ def _setup_client(workspace: Path) -> tuple[TestClient, dict[str, str]]:
     app = create_app()
     test_settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=workspace,
         kirodesk_operator_token="op-secret-token",
     )
@@ -46,17 +46,17 @@ def test_classify_intent_hybrid_and_manual_override() -> None:
     assert heavy.target_mode == EngineMode.KIRO_CLI
     assert heavy.estimated_credits_saved == 0
 
-    mock_default = classify_intent(
+    local_default = classify_intent(
         "Implement new endpoint schema",
-        default_mode=EngineMode.MOCK,
+        default_mode=EngineMode.LOCAL,
     )
-    assert mock_default.target_mode == EngineMode.MOCK
-    assert mock_default.recommended_live_mode == EngineMode.KIRO_CLI
+    assert local_default.target_mode == EngineMode.LOCAL
+    assert local_default.recommended_live_mode == EngineMode.KIRO_CLI
 
     override = classify_intent(
         "hi",
         mode_override=EngineMode.KIRO_CLI,
-        default_mode=EngineMode.MOCK,
+        default_mode=EngineMode.LOCAL,
     )
     assert override.target_mode == EngineMode.KIRO_CLI
     assert override.was_manual_override is True
@@ -276,8 +276,7 @@ def test_edge_monitor_linux_parsers_handle_real_and_missing_files(tmp_path: Path
     assert _read_temp_c(thermal) == 47.2 or _read_temp_c(thermal) == 47.3
 
 
-def test_parse_systemctl_show_output_and_missing_systemctl() -> None:
-    from unittest.mock import patch
+def test_parse_systemctl_show_output_and_missing_systemctl(monkeypatch: pytest.MonkeyPatch) -> None:
 
     sample = (
         "Id=kirodesk-api.service\n"
@@ -310,5 +309,5 @@ def test_parse_systemctl_show_output_and_missing_systemctl() -> None:
     assert parsed[2]["memory_mb"] is None
     assert parsed[3]["memory_mb"] is None
 
-    with patch("app.edge.monitor.shutil.which", return_value=None):
-        assert _read_services() is None
+    monkeypatch.setattr("app.edge.monitor.shutil.which", lambda _name: None)
+    assert _read_services() is None

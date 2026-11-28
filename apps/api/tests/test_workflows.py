@@ -88,7 +88,7 @@ def test_workflow_trust_list_has_no_write_or_shell(tmp_path: Path) -> None:
         json.dumps({"mcpServers": {"board": {"command": "python3"}, "off": {"command": "x", "disabled": True}}}),
         encoding="utf-8",
     )
-    settings = Settings(_env_file=None, kiro_engine_mode=EngineMode.MOCK, kiro_workspace_root=ws)
+    settings = Settings(_env_file=None, kiro_engine_mode=EngineMode.LOCAL, kiro_workspace_root=ws)
     runner = KiroRunner(settings, SessionRunGuard(max_runs_per_session=3))
     request = KiroRunRequest(session_id="s1", prompt="run", workflow="board-health-review")
     trust = runner._resolve_trust_tools(request)
@@ -103,10 +103,10 @@ def test_workflow_name_is_validated() -> None:
         KiroRunRequest(session_id="s1", prompt="x", workflow="../etc")
 
 
-def test_runs_route_reports_unavailable_in_mock_mode(tmp_path: Path) -> None:
+def test_runs_route_reports_unavailable_without_kiro_cli(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,
-        kiro_engine_mode=EngineMode.MOCK,
+        kiro_engine_mode=EngineMode.LOCAL,
         kiro_workspace_root=tmp_path,
         kirodesk_operator_token="op-secret-token",
     )

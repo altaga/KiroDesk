@@ -11,19 +11,18 @@ app/kiro/
 ├── guard.py       # Per-session run counter, KIRO_MAX_RUNS_PER_SESSION, test lock
 ├── ndjson.py      # Resilient incremental parser for stdout stream-json / NDJSON lines
 ├── normalizer.py  # Stateful normalizer for kiro-cli stream-json (v2 and v3 engines)
-├── mock.py        # Deterministic mock event stream matching kiro-cli schema
 ├── runner.py      # Async subprocess orchestrator for headless kiro-cli
 └── specs_fs.py    # Path-safe reader for workspace .kiro/{steering,specs,hooks,settings}
 ```
 
 ## Normalized Event Envelope
 
-Every backend (`mock`, `local`, `kiro_cli`) yields `KiroProgressEvent` records serialized onto SSE:
+Every backend (`local`, `kiro_cli`) yields `KiroProgressEvent` records serialized onto SSE:
 
 ```json
 {
   "type": "progress | tool_call | approval_required | delta | result | error",
-  "mode": "mock | local | kiro_cli",
+  "mode": "local | kiro_cli",
   "stage": "reading_spec | planning | tool_use | synthesizing | done",
   "tool": "read | glob | grep | patch | run | null",
   "summary": "Human-readable step summary",

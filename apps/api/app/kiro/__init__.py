@@ -1,1 +1,1 @@
-"""Headless kiro-cli runner, NDJSON parser, mock engine, and .kiro workspace inspector."""
+"""Headless kiro-cli runner, NDJSON parser, and .kiro workspace inspector."""

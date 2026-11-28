@@ -5,7 +5,7 @@ WORKDIR /workspace
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/workspace/apps/api \
-    KIRO_ENGINE_MODE=mock \
+    KIRO_ENGINE_MODE=local \
     KIRO_WORKSPACE_ROOT=/workspace
 
 COPY apps/api/requirements.txt /tmp/api-requirements.txt
