@@ -343,7 +343,7 @@ export function Inspector(p: Props) {
                 </div>
               </Card>
             )}
-            <Card title="Node" aside={p.metrics?.hostname}>
+            <Card title="Node" aside={p.boardId ? p.boardName : p.metrics?.hostname}>
               {!p.metrics ? (
                 <div className="kd-skeletons" aria-hidden="true">
                   <span className="kd-skeleton" />

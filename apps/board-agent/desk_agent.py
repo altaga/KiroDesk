@@ -534,13 +534,47 @@ class BoardPairing:
                 self.status, self.code, self.error = "expired", None, "The Pair ID expired. Start again."
 
 
-def _setup_hostname() -> str:
-    import socket
+_MODEL_FILES = ("/proc/device-tree/model", "/sys/class/dmi/id/product_name")
+_MODEL_CUT = re.compile(r"\s+(Engineering|Developer Kit|Dev Kit|Reference|Module|Board)\b.*$", re.IGNORECASE)
+_MODEL_JUNK = {"", "to be filled by o.e.m.", "system product name", "default string", "none"}
 
-    try:
-        return socket.gethostname()[:64] or "board"
-    except OSError:
-        return "board"
+
+def board_model() -> str:
+    """A short hardware model, e.g. "Jetson Orin Nano", or "Edge board" when unknown."""
+    for path in _MODEL_FILES:
+        try:
+            raw = Path(path).read_bytes().replace(b"\x00", b"").decode("utf-8", errors="ignore").strip()
+        except OSError:
+            continue
+        if raw.lower() in _MODEL_JUNK:
+            continue
+        model = _MODEL_CUT.sub("", re.sub(r"^NVIDIA\s+", "", raw)).strip()
+        model = re.sub(r"[^A-Za-z0-9 ._+-]", "", model)[:40].strip()
+        if model:
+            return model
+    return "Edge board"
+
+
+def board_tag() -> str:
+    """Four characters that tell two identical boards apart, stable across reboots and resets.
+
+    A hash of the OS machine id, so it reveals nothing about the board. Never the hostname.
+    """
+    import hashlib
+
+    for path in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+        try:
+            seed = Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if seed:
+            return hashlib.sha256(f"kirodesk-setup:{seed}".encode()).hexdigest()[:4].upper()
+    return "0000"
+
+
+def _setup_hostname() -> str:
+    """How an unpaired board introduces itself: its model and tag, never its hostname or old name."""
+    return f"{board_model()} · {board_tag()}"[:64]
 
 
 class SetupServer:

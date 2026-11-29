@@ -163,3 +163,34 @@ def test_reset_request_goes_to_loopback_with_the_operator_token() -> None:
     assert str(seen[0].url) == "http://127.0.0.1:8000/api/kiro/auth/factory-reset"
     assert seen[0].headers["authorization"] == "Bearer op"
     assert json.loads(seen[0].content) == {"confirm": "RESET"}
+
+
+def test_setup_label_uses_the_model_and_a_tag_never_the_hostname(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    agent = _agent()
+    model = tmp_path / "model"
+    model.write_bytes(b"NVIDIA Jetson Orin Nano Engineering Reference Developer Kit Super\x00")
+    machine_id = tmp_path / "machine-id"
+    machine_id.write_text("0123456789abcdef0123456789abcdef\n")
+    monkeypatch.setattr(agent, "_MODEL_FILES", (str(model),))
+    real_path = agent.Path
+    monkeypatch.setattr(
+        agent,
+        "Path",
+        lambda p: real_path(machine_id) if str(p) in ("/etc/machine-id", "/var/lib/dbus/machine-id") else real_path(p),
+    )
+    monkeypatch.setattr(socket, "gethostname", lambda: "boardhost")
+
+    label = agent._setup_hostname()
+    assert label.startswith("Jetson Orin Nano · ") and len(label.split(" · ")[1]) == 4
+    assert "boardhost" not in label.lower()
+    assert agent._setup_hostname() == label  # stable
+
+
+def test_setup_label_falls_back_when_the_model_is_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    junk = tmp_path / "product_name"
+    junk.write_text("To be filled by O.E.M.\n")
+    monkeypatch.setattr(agent, "_MODEL_FILES", (str(junk), str(tmp_path / "missing")))
+    assert agent.board_model() == "Edge board"

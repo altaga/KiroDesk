@@ -355,7 +355,8 @@ export function BoardWizard({
                     className="kd-btn kd-btn--primary"
                     disabled={scanning || !candidate}
                     onClick={() => {
-                      setName((prev) => prev || candidate?.hostname || "");
+                      // Suggest the model ("Jetson Orin Nano"), without the tag that tells boards apart.
+                      setName((prev) => prev || (candidate?.hostname ?? "").replace(/\s·\s[0-9A-F]{4}$/, ""));
                       setStep("name");
                     }}
                   >
