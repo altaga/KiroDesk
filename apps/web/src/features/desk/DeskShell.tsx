@@ -1069,59 +1069,72 @@ ${body}` : body;
           <h1 className="kd-chat-name" title={currentChat?.title}>
             {noBoard ? "Welcome" : (currentChat?.title ?? "New chat")}
           </h1>
-          <div className="kd-crumbs" role="group" aria-label="Workspace" hidden={noBoard}>
-            <button
-              type="button"
-              className="kd-crumb kd-crumb--btn"
-              title="Open board telemetry and files"
-              onClick={() => {
-                setInspectorTab("board");
-                setInspectorOpen(true);
-              }}
-            >
-              <span className={`kd-status-dot${online ? " is-on" : ""}`} aria-hidden="true" />
-              <span>{boardName}</span>
-            </button>
-            <span className="kd-crumb kd-crumb--project" title={project?.name ?? "Main workspace"}>
-              {project?.name ?? "Main workspace"}
-            </span>
-          </div>
-          <div className="kd-top-actions">
-            <button
-              type="button"
-              className="kd-top-meter kd-top-meter--btn"
-              title="Open usage and context details"
-              onClick={() => {
-                setInspectorTab("chat");
-                setInspectorOpen(true);
-              }}
-            >
-              <span className="kd-top-meter-value">
-                {usage ? `${usage.used >= 1 ? usage.used.toFixed(2) : usage.used.toFixed(3)}` : "–"}
-                {usage?.limit ? ` / ${usage.limit}` : ""}
+          {/* Board, project, credits and details all describe a board: nothing to show without one. */}
+          {!noBoard && (
+            <div className="kd-crumbs" role="group" aria-label="Workspace">
+              <button
+                type="button"
+                className="kd-crumb kd-crumb--btn"
+                title="Open board telemetry and files"
+                onClick={() => {
+                  setInspectorTab("board");
+                  setInspectorOpen(true);
+                }}
+              >
+                <span className={`kd-status-dot${online ? " is-on" : ""}`} aria-hidden="true" />
+                <span>{boardName}</span>
+              </button>
+              <span className="kd-crumb kd-crumb--project" title={project?.name ?? "Main workspace"}>
+                {project?.name ?? "Main workspace"}
               </span>
-              <span className="kd-top-meter-unit">credits</span>
-              {usage?.limit ? (
-                <span className="kd-top-meter-bar" aria-hidden="true">
-                  <span style={{ inlineSize: `${Math.min(100, (usage.used / usage.limit) * 100)}%` }} />
+            </div>
+          )}
+          {!noBoard && (
+            <div className="kd-top-actions">
+              <button
+                type="button"
+                className="kd-top-meter kd-top-meter--btn"
+                title={
+                  usage?.limit
+                    ? `You have used ${usage.used.toFixed(2)} of your ${usage.limit} Kiro credits this month. Open usage details.`
+                    : `Kiro credits you have used this month${usage ? `: ${usage.used.toFixed(2)}` : ""}. Open usage details.`
+                }
+                aria-label={
+                  usage?.limit
+                    ? `Kiro credits this month: ${usage.used.toFixed(2)} of ${usage.limit} used`
+                    : `Kiro credits used this month: ${usage ? usage.used.toFixed(2) : "unknown"}`
+                }
+                onClick={() => {
+                  setInspectorTab("chat");
+                  setInspectorOpen(true);
+                }}
+              >
+                <span className="kd-top-meter-value">
+                  {usage ? `${usage.used >= 1 ? usage.used.toFixed(2) : usage.used.toFixed(3)}` : "–"}
+                  {usage?.limit ? ` / ${usage.limit}` : ""}
                 </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              className="kd-icon-btn"
-              hidden={noBoard}
-              aria-label={pendingApprovals ? `Details, ${pendingApprovals} approval${pendingApprovals === 1 ? "" : "s"} waiting` : "Details"}
-              aria-pressed={inspectorOpen}
-              onClick={() => {
-                if (pendingApprovals && !inspectorOpen) setInspectorTab("approvals");
-                setInspectorOpen((v) => !v);
-              }}
-            >
-              <InspectorIcon />
-              {pendingApprovals > 0 && <span className="kd-badge-dot" aria-hidden="true" />}
-            </button>
-          </div>
+                <span className="kd-top-meter-unit">credits used this month</span>
+                {usage?.limit ? (
+                  <span className="kd-top-meter-bar" aria-hidden="true">
+                    <span style={{ inlineSize: `${Math.min(100, (usage.used / usage.limit) * 100)}%` }} />
+                  </span>
+                ) : null}
+              </button>
+              <button
+                type="button"
+                className="kd-icon-btn"
+                aria-label={pendingApprovals ? `Details, ${pendingApprovals} approval${pendingApprovals === 1 ? "" : "s"} waiting` : "Details"}
+                aria-pressed={inspectorOpen}
+                onClick={() => {
+                  if (pendingApprovals && !inspectorOpen) setInspectorTab("approvals");
+                  setInspectorOpen((v) => !v);
+                }}
+              >
+                <InspectorIcon />
+                {pendingApprovals > 0 && <span className="kd-badge-dot" aria-hidden="true" />}
+              </button>
+            </div>
+          )}
         </header>
 
         <main id="kd-main" className="kd-main">
