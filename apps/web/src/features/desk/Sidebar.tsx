@@ -44,6 +44,8 @@ interface Props {
   onRename: (chat: ChatSummary, title: string) => void;
   onDelete: (chat: ChatSummary) => void;
   onCollapse: () => void;
+  /** The account can use no board yet: show only boards and the account, nothing that needs a board. */
+  noBoard?: boolean;
 }
 
 function readOpen(key: string, fallback: boolean): boolean {
@@ -98,6 +100,31 @@ export function Sidebar(props: Props) {
     const title = draft.trim();
     setRenaming(null);
     if (title && title !== chat.title) props.onRename(chat, title);
+  }
+
+  if (props.noBoard) {
+    // Chats, tools and the composer all live on a board, so none of them is offered without one.
+    return (
+      <aside className="kd-sidebar" aria-label="Navigation">
+        <div className="kd-side-head">
+          <span className="kd-brand">
+            <BrandMark size={28} />
+            <span className="kd-brand-name">
+              Kiro<strong>Desk</strong>
+            </span>
+          </span>
+          <button type="button" className="kd-icon-btn kd-collapse" onClick={props.onCollapse} aria-label="Hide sidebar">
+            <SidebarIcon />
+          </button>
+        </div>
+        <div className="kd-side-scroll">
+          <section className="kd-nav-section" aria-label="Boards">
+            {props.boardsSlot}
+          </section>
+        </div>
+        <div className="kd-side-foot">{props.userSlot}</div>
+      </aside>
+    );
   }
 
   return (

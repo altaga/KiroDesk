@@ -122,6 +122,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [turns, setTurns] = useState<SavedTurn[]>([]);
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
+  const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [boardId, setBoardId] = useState<string | null>(null);
   const [cloudUrl, setCloudUrl] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -178,20 +179,45 @@ export function DeskShell({ user }: { user: SessionUser }) {
     setLoadError(null);
     try {
       const boardsRes = await apiGet<{ boards: Board[]; cloud_url: string | null }>("/api/boards");
-      if (boardsRes.ok && boardsRes.data) {
-        const list = boardsRes.data.boards;
-        setBoards(list);
-        setCloudUrl(boardsRes.data.cloud_url);
-        let remembered: string | null = null;
-        try {
-          remembered = window.localStorage.getItem("kd.board");
-        } catch {
-          remembered = null;
-        }
-        const pick =
-          list.find((b) => b.id === boardId) ?? list.find((b) => b.id === remembered) ?? list.find((b) => b.online) ?? list[0] ?? null;
-        setActiveBoard(pick?.id ?? null);
-        setBoardId(pick?.id ?? null);
+      if (!boardsRes.ok || !boardsRes.data) {
+        setLoadError(boardsRes.error?.message || "Could not load your boards.");
+        setChatsLoaded(true);
+        return;
+      }
+      const list = boardsRes.data.boards;
+      setBoards(list);
+      setBoardsLoaded(true);
+      setCloudUrl(boardsRes.data.cloud_url);
+      let remembered: string | null = null;
+      try {
+        remembered = window.localStorage.getItem("kd.board");
+      } catch {
+        remembered = null;
+      }
+      const pick =
+        list.find((b) => b.id === boardId) ?? list.find((b) => b.id === remembered) ?? list.find((b) => b.online) ?? list[0] ?? null;
+      setActiveBoard(pick?.id ?? null);
+      setBoardId(pick?.id ?? null);
+
+      if (!pick) {
+        // No board: nothing below can be answered, and chats belong to boards. Show onboarding only.
+        setStatus(null);
+        setMetrics(null);
+        setWorkspaceTree(null);
+        setApprovals([]);
+        setCapabilities(null);
+        setProjects([]);
+        setDirListing(null);
+        setChats([]);
+        setChatId(null);
+        setTurns([]);
+        setKiroSessionId(null);
+        setPending(null);
+        setInspectorOpen(false);
+        const usageRes = await apiGet<UsageInfo>("/api/usage");
+        if (usageRes.ok && usageRes.data) setUsage(usageRes.data);
+        setChatsLoaded(true);
+        return;
       }
 
       const projectsRes = await bffGet<{ projects: ProjectInfo[]; can_create: boolean }>("kiro/projects");
@@ -340,10 +366,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
     if (usageRes.ok && usageRes.data) setUsage(usageRes.data);
   }, []);
 
-  // Chats and usage come from the control plane, not the board: load them right away.
-  useEffect(() => {
-    void reloadChatList().finally(() => setChatsLoaded(true));
-  }, [reloadChatList]);
+
 
   async function ensureChat(firstPrompt: string): Promise<string | null> {
     if (chatId) return chatId;
@@ -886,9 +909,12 @@ ${body}` : body;
     return facts;
   }, [metrics, workspaceTree, specProgress]);
   const board = boards.find((b) => b.id === boardId) ?? null;
+  const noBoard = boardsLoaded && boards.length === 0;
   const boardName = board?.name ?? "your board";
   const project = projects.find((p) => p.id === projectId);
-  const currentChat = chats.find((c) => c.id === chatId);
+  // Chats run on a board and resume there: list only the selected board's chats.
+  const boardChats = useMemo(() => (boardId ? chats.filter((c) => c.board_id === boardId) : []), [chats, boardId]);
+  const currentChat = boardChats.find((c) => c.id === chatId);
   const online = Boolean(board?.online) || (board === null && Boolean(status));
 
   const context = useMemo<Array<[string, string]>>(
@@ -912,7 +938,8 @@ ${body}` : body;
       {sidebarOpen && <button type="button" className="kd-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
 
       <Sidebar
-        chats={chats}
+        chats={boardChats}
+        noBoard={noBoard}
         loaded={chatsLoaded}
         chatId={chatId}
         disabled={isStreaming}
@@ -1020,9 +1047,9 @@ ${body}` : body;
             </button>
           )}
           <h1 className="kd-chat-name" title={currentChat?.title}>
-            {currentChat?.title ?? "New chat"}
+            {noBoard ? "Welcome" : (currentChat?.title ?? "New chat")}
           </h1>
-          <div className="kd-crumbs" role="group" aria-label="Workspace">
+          <div className="kd-crumbs" role="group" aria-label="Workspace" hidden={noBoard}>
             <button
               type="button"
               className="kd-crumb kd-crumb--btn"
@@ -1063,6 +1090,7 @@ ${body}` : body;
             <button
               type="button"
               className="kd-icon-btn"
+              hidden={noBoard}
               aria-label={pendingApprovals ? `Details, ${pendingApprovals} approval${pendingApprovals === 1 ? "" : "s"} waiting` : "Details"}
               aria-pressed={inspectorOpen}
               onClick={() => {
@@ -1114,7 +1142,7 @@ ${body}` : body;
             onRunWorkflow={(name) => void runWorkflow(name, "")}
             liveWorkflow={liveWorkflow}
             loading={chatOpening}
-            noBoard={chatsLoaded && boards.length === 0}
+            noBoard={noBoard}
             isOwner={user.role === "owner"}
             greeting={greeting}
             boardFacts={boardFacts}
@@ -1125,7 +1153,7 @@ ${body}` : body;
             }}
           />
 
-          <Composer
+          {!noBoard && <Composer
             prompt={prompt}
             onPrompt={setPrompt}
             onSubmit={() => void handleSubmit()}
@@ -1150,11 +1178,11 @@ ${body}` : body;
             effort={effort}
             onEffort={setEffort}
             boardName={boardName}
-          />
+          />}
         </main>
       </div>
 
-      {inspectorOpen && (
+      {inspectorOpen && !noBoard && (
         <Inspector
           tab={inspectorTab}
           onTab={setInspectorTab}
