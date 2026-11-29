@@ -5,13 +5,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BrandMark } from "@/components/BrandMark";
 
+import { boardHost, findLocalBoards, nameBoard, needsLocalNetworkPermission, probeBoard, type FoundBoard, type SetupStatus } from "./localBoard";
+
 /**
- * Add-a-board onboarding: name the board, pair it, connect its Kiro account, done.
- * Each step says what happens and waits on the real state (the board coming online,
- * the Kiro sign-in being approved) instead of asking the owner to click "next".
+ * Add-a-board onboarding.
+ *
+ * Main path (USB): the wizard finds an unpaired board on the USB cable, names it, shows the Pair ID
+ * the board asked KiroDesk for, and the owner confirms it. The board receives its token, connects
+ * on its own, and the wizard continues with its Kiro sign-in. Nobody types on the board.
+ *
+ * Fallback (remote board): create the board here and run one command on it.
  */
 
-type Step = "name" | "pair" | "kiro" | "done";
+type Mode = "usb" | "manual";
+type Step = "discover" | "name" | "confirm" | "pair" | "kiro" | "done";
 
 interface KiroAccount {
   signed_in: boolean;
@@ -28,7 +35,15 @@ interface KiroLogin {
   error: string | null;
 }
 
-const STEPS: Array<{ id: Step; label: string; detail: string }> = [
+const USB_STEPS: Array<{ id: Step; label: string; detail: string }> = [
+  { id: "discover", label: "Discover", detail: "Find the unpaired board on the USB cable." },
+  { id: "name", label: "Name", detail: "Give it the name your team will see." },
+  { id: "confirm", label: "Pair ID", detail: "The board asks KiroDesk for a code. Confirm it here and the board connects." },
+  { id: "kiro", label: "Connect Kiro", detail: "Sign the board in to Kiro. Every run on it uses that account's credits." },
+  { id: "done", label: "Ready", detail: "Start a chat on the board." },
+];
+
+const MANUAL_STEPS: Array<{ id: Step; label: string; detail: string }> = [
   { id: "name", label: "Name", detail: "Give the board the name your team will see." },
   { id: "pair", label: "Pair", detail: "Run one command on the board. It dials out to KiroDesk and shows up online." },
   { id: "kiro", label: "Connect Kiro", detail: "Sign the board in to Kiro. Every run on it uses that account's credits." },
@@ -103,6 +118,14 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+function ErrorLine({ error }: { error: string | null }) {
+  return error ? (
+    <p className="kd-wz-error" role="alert">
+      {error}
+    </p>
+  ) : null;
+}
+
 export function BoardWizard({
   cloudUrl,
   onClose,
@@ -114,11 +137,17 @@ export function BoardWizard({
   /** Finished: open the new board. */
   onFinish: (boardId: string) => void;
 }) {
-  const [step, setStep] = useState<Step>("name");
+  const [mode, setMode] = useState<Mode>("usb");
+  const [step, setStep] = useState<Step>("discover");
+  const [scanning, setScanning] = useState(true);
+  const [found, setFound] = useState<FoundBoard[]>([]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [name, setName] = useState("");
   const [board, setBoard] = useState<{ id: string; name: string } | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [codeDeadline, setCodeDeadline] = useState<number | null>(null);
+  const [claimed, setClaimed] = useState(false);
   const [envFile, setEnvFile] = useState("/etc/kiro-desk/agent.env");
   const [online, setOnline] = useState(false);
   const [account, setAccount] = useState<KiroAccount | null>(null);
@@ -133,9 +162,11 @@ export function BoardWizard({
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
+  const steps = mode === "usb" ? USB_STEPS : MANUAL_STEPS;
+  const stepIndex = Math.max(0, steps.findIndex((s) => s.id === step));
+  const selected = found.find((row) => row.base === picked) ?? null;
   const codeLeft = useCountdown(codeDeadline);
   const loginLeft = useCountdown(loginDeadline);
-  const stepIndex = STEPS.findIndex((s) => s.id === step);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -149,33 +180,138 @@ export function BoardWizard({
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, board, onClose]);
 
-  // Pair: watch the board list until this board's agent connects.
+  // ---------- Discover ----------
+  const scan = useCallback(async () => {
+    setScanning(true);
+    setError(null);
+    const rows = await findLocalBoards();
+    setFound(rows);
+    setPicked(rows[0]?.base ?? null);
+    setScanning(false);
+  }, []);
+
   useEffect(() => {
-    if (step !== "pair" || !board || online) return;
+    if (mode === "usb" && step === "discover") void scan();
+  }, [mode, step, scan]);
+
+  function switchToManual() {
+    setMode("manual");
+    setStep("name");
+    setError(null);
+  }
+
+  // ---------- Name ----------
+  async function submitName(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || busy || (mode === "usb" && !selected)) return;
+    setBusy(true);
+    setError(null);
+    if (mode === "usb" && selected) {
+      try {
+        const status = await nameBoard(selected.base, name.trim());
+        if (!status.code) throw new Error(status.error ?? "The board did not return a Pair ID.");
+        setSetup(status);
+        setCode(status.code);
+        setCodeDeadline(Date.now() + (status.expires_in ?? 600) * 1000);
+        setClaimed(false);
+        setStep("confirm");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not set up the board.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    const res = await call<{ board: { id: string; name: string }; pairing: { code: string; expires_in_minutes: number } }>(
+      "/api/boards",
+      { method: "POST", body: JSON.stringify({ name: name.trim() }) },
+    );
+    setBusy(false);
+    if (!res?.ok || !res.data) {
+      setError(res?.error?.message ?? "Could not add the board.");
+      return;
+    }
+    setBoard(res.data.board);
+    setCode(res.data.pairing.code);
+    setCodeDeadline(Date.now() + res.data.pairing.expires_in_minutes * 60_000);
+    setStep("pair");
+  }
+
+  // ---------- Confirm (USB) ----------
+  async function confirmCode() {
+    if (!code || busy) return;
+    setBusy(true);
+    setError(null);
+    const res = await call<{ board: { id: string; name: string } }>("/api/boards/claim", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+    setBusy(false);
+    if (!res?.ok || !res.data) {
+      setError(res?.error?.message ?? "The Pair ID could not be confirmed.");
+      return;
+    }
+    setBoard(res.data.board);
+    setClaimed(true);
+  }
+
+  // The board's own page says when its code expired, so the owner can name it again for a new one.
+  useEffect(() => {
+    if (step !== "confirm" || claimed || !selected) return;
+    const timer = window.setInterval(async () => {
+      const row = await probeBoard(selected.base);
+      if (row?.status.pair_status === "expired") {
+        setError("The Pair ID expired. Go back and continue again for a new one.");
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [step, claimed, selected]);
+
+  // ---------- Wait for the board to come online (both modes) ----------
+  useEffect(() => {
+    const waiting = (step === "confirm" && claimed) || step === "pair";
+    if (!waiting || !board || online) return;
     const timer = window.setInterval(async () => {
       const res = await call<{ boards: Array<{ id: string; online: boolean }> }>("/api/boards", { method: "GET" });
       if (res?.ok && res.data?.boards.some((b) => b.id === board.id && b.online)) setOnline(true);
-    }, 3000);
+    }, 2500);
     return () => window.clearInterval(timer);
-  }, [step, board, online]);
+  }, [step, claimed, board, online]);
 
-  // Once online, move on to Kiro after a short beat so the owner sees it happened.
   useEffect(() => {
-    if (step !== "pair" || !online) return;
+    if (!online || (step !== "confirm" && step !== "pair")) return;
     const timer = window.setTimeout(() => setStep("kiro"), 1200);
     return () => window.clearTimeout(timer);
-  }, [step, online]);
+  }, [online, step]);
 
+  async function newCode() {
+    if (!board || busy) return;
+    setBusy(true);
+    setError(null);
+    const res = await call<{ pairing: { code: string; expires_in_minutes: number } }>(`/api/boards/${board.id}/code`, {
+      method: "POST",
+      body: "{}",
+    });
+    setBusy(false);
+    if (!res?.ok || !res.data) {
+      setError(res?.error?.message ?? "Could not create a new code.");
+      return;
+    }
+    setCode(res.data.pairing.code);
+    setCodeDeadline(Date.now() + res.data.pairing.expires_in_minutes * 60_000);
+  }
+
+  // ---------- Connect Kiro ----------
   const loadKiro = useCallback(async () => {
     if (!board) return;
     const res = await boardCall<{ account: KiroAccount; login: KiroLogin }>(board.id, "kiro/auth", { method: "GET" });
     if (!res?.ok || !res.data) {
-      // Older edge API without the sign-in routes, or the board is unreachable.
       setKiroUnsupported(true);
       setError(res?.error?.message ?? "The board did not answer. You can connect Kiro later from the board's details.");
       return;
     }
     setKiroUnsupported(false);
+    setError(null);
     setAccount(res.data.account);
     const pending = res.data.login.state === "pending" ? res.data.login : null;
     setLogin(pending);
@@ -186,7 +322,6 @@ export function BoardWizard({
     if (step === "kiro") void loadKiro();
   }, [step, loadKiro]);
 
-  // Kiro: while a sign-in is pending, watch for the approval.
   useEffect(() => {
     if (step !== "kiro" || !board || login?.state !== "pending") return;
     const timer = window.setInterval(async () => {
@@ -205,43 +340,6 @@ export function BoardWizard({
     }, 3000);
     return () => window.clearInterval(timer);
   }, [step, board, login?.state]);
-
-  async function createBoard(e: React.FormEvent) {
-    e.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    const res = await call<{ board: { id: string; name: string }; pairing: { code: string; expires_in_minutes: number } }>(
-      "/api/boards",
-      { method: "POST", body: JSON.stringify({ name: name.trim() }) },
-    );
-    setBusy(false);
-    if (!res?.ok || !res.data) {
-      setError(res?.error?.message ?? "Could not add the board.");
-      return;
-    }
-    setBoard(res.data.board);
-    setCode(res.data.pairing.code);
-    setCodeDeadline(Date.now() + res.data.pairing.expires_in_minutes * 60_000);
-    setStep("pair");
-  }
-
-  async function newCode() {
-    if (!board || busy) return;
-    setBusy(true);
-    setError(null);
-    const res = await call<{ pairing: { code: string; expires_in_minutes: number } }>(`/api/boards/${board.id}/code`, {
-      method: "POST",
-      body: "{}",
-    });
-    setBusy(false);
-    if (!res?.ok || !res.data) {
-      setError(res?.error?.message ?? "Could not create a new code.");
-      return;
-    }
-    setCode(res.data.pairing.code);
-    setCodeDeadline(Date.now() + res.data.pairing.expires_in_minutes * 60_000);
-  }
 
   async function startKiro(e: React.FormEvent) {
     e.preventDefault();
@@ -276,8 +374,9 @@ export function BoardWizard({
   ].join("\n");
 
   const loginUrl = login?.verification_url && /^https:\/\//.test(login.verification_url) ? login.verification_url : null;
-  const pendingKiro = login?.state === "pending" && login.code;
+  const pendingKiro = login?.state === "pending" && Boolean(login.code);
   const kiroConnected = Boolean(account?.signed_in) && !replacing;
+  const stepLabel = `Step ${stepIndex + 1} of ${steps.length}`;
 
   return (
     <div className="kd-wz" role="dialog" aria-modal="true" aria-labelledby="kd-wz-title">
@@ -289,7 +388,7 @@ export function BoardWizard({
           </span>
         </span>
         <ol className="kd-wz-steps" aria-label="Setup steps">
-          {STEPS.map((s, i) => (
+          {steps.map((s, i) => (
             <li key={s.id} data-state={i < stepIndex ? "done" : i === stepIndex ? "on" : "todo"} aria-current={i === stepIndex ? "step" : undefined}>
               <span className="kd-wz-dot">{i < stepIndex ? "✓" : i + 1}</span>
               <span>{s.label}</span>
@@ -302,14 +401,93 @@ export function BoardWizard({
       </header>
 
       <div className="kd-wz-grid">
-        <section className="kd-wz-card">
+        <section className="kd-wz-card" aria-busy={busy || scanning}>
+          {step === "discover" && (
+            <>
+              <p className="kd-eyebrow kd-eyebrow--accent">{stepLabel}</p>
+              <h1 id="kd-wz-title" ref={headingRef} tabIndex={-1}>
+                Discover your board
+              </h1>
+              <p className="kd-wz-sub">Plug the board into this computer with its USB cable. KiroDesk looks for a board that is not paired yet.</p>
+
+              {scanning && (
+                <p className="kd-wz-wait" aria-live="polite">
+                  <span className="kd-wz-pulse" aria-hidden="true" />
+                  Looking for boards on the USB cable…
+                </p>
+              )}
+
+              {!scanning && found.length > 0 && (
+                <fieldset className="kd-wz-found">
+                  <legend className="sr-only">Boards found</legend>
+                  {found.map((row) => (
+                    <label key={row.base} className="kd-wz-choice" data-on={picked === row.base}>
+                      <input type="radio" name="board" checked={picked === row.base} onChange={() => setPicked(row.base)} />
+                      <span>
+                        <strong>{row.status.name || row.status.hostname}</strong>
+                        <small>
+                          {row.status.hostname} · {row.status.arch} · {boardHost(row.base)}
+                        </small>
+                      </span>
+                      <span className="kd-wz-chip">Unpaired</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+
+              {!scanning && found.length === 0 && (
+                <div className="kd-wz-empty">
+                  <strong>No unpaired board found</strong>
+                  <ul>
+                    {needsLocalNetworkPermission() && (
+                      <li>
+                        If the browser asks to <strong>access devices on your local network</strong>, choose Allow. If you blocked it,
+                        turn it back on in this site&apos;s settings (the icon left of the address), then scan again.
+                      </li>
+                    )}
+                    <li>The USB cable is plugged into this computer, not only into power.</li>
+                    <li>The board finished booting (give it a minute after power-on).</li>
+                    <li>The board is not paired yet. A paired board stops answering here and only dials out.</li>
+                  </ul>
+                </div>
+              )}
+
+              <ErrorLine error={error} />
+              <div className="kd-wz-actions">
+                <button type="button" className="kd-link-btn" onClick={switchToManual}>
+                  Board not on this computer? Pair it with a command
+                </button>
+                <span className="kd-wz-inline">
+                  <button type="button" className="kd-btn" onClick={() => void scan()} disabled={scanning}>
+                    Scan again
+                  </button>
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn--primary"
+                    disabled={scanning || !selected}
+                    onClick={() => {
+                      setName((prev) => prev || selected?.status.hostname || "");
+                      setStep("name");
+                    }}
+                  >
+                    Continue
+                  </button>
+                </span>
+              </div>
+            </>
+          )}
+
           {step === "name" && (
-            <form onSubmit={(e) => void createBoard(e)} noValidate>
-              <p className="kd-eyebrow kd-eyebrow--accent">Step 1 of 4</p>
+            <form onSubmit={(e) => void submitName(e)} noValidate>
+              <p className="kd-eyebrow kd-eyebrow--accent">{stepLabel}</p>
               <h1 id="kd-wz-title" ref={headingRef} tabIndex={-1}>
                 Name your board
               </h1>
-              <p className="kd-wz-sub">This is how it appears in the sidebar and in every chat that runs on it.</p>
+              <p className="kd-wz-sub">
+                {mode === "usb" && selected
+                  ? `This is how ${selected.status.hostname} appears in the sidebar and in every chat that runs on it.`
+                  : "This is how it appears in the sidebar and in every chat that runs on it."}
+              </p>
               <label className="kd-wz-field">
                 <span>Board name</span>
                 <input
@@ -325,23 +503,89 @@ export function BoardWizard({
                   disabled={busy}
                 />
               </label>
-              {error && (
-                <p className="kd-wz-error" role="alert">
-                  {error}
-                </p>
-              )}
+              <ErrorLine error={error} />
               <div className="kd-wz-actions">
-                <span />
+                <button
+                  type="button"
+                  className="kd-btn"
+                  onClick={() => {
+                    setError(null);
+                    if (mode === "manual") {
+                      setMode("usb");
+                      setStep("discover");
+                    } else setStep("discover");
+                  }}
+                  disabled={busy}
+                >
+                  Back
+                </button>
                 <button type="submit" className="kd-btn kd-btn--primary" disabled={busy || !name.trim()}>
-                  {busy ? "Creating…" : "Continue"}
+                  {busy ? (mode === "usb" ? "Asking the board…" : "Creating…") : "Continue"}
                 </button>
               </div>
             </form>
           )}
 
+          {step === "confirm" && code && (
+            <>
+              <p className="kd-eyebrow kd-eyebrow--accent">{stepLabel}</p>
+              <h1 id="kd-wz-title" ref={headingRef} tabIndex={-1}>
+                {online ? `${setup?.name ?? name} is online` : claimed ? "Confirmed" : "Confirm the Pair ID"}
+              </h1>
+              <p className="kd-wz-sub">
+                {online
+                  ? "The board received its credentials and connected. Next, connect its Kiro account."
+                  : claimed
+                    ? "Waiting for the board to pick up its credentials and connect…"
+                    : "This is the code the board asked KiroDesk for. Confirm it to make the board part of this workspace."}
+              </p>
+
+              {online ? (
+                <div className="kd-wz-success">
+                  <span className="kd-wz-success-icon" aria-hidden="true">
+                    ✓
+                  </span>
+                  <strong>{setup?.name ?? name} connected</strong>
+                  <span>{selected ? boardHost(selected.base) : ""}</span>
+                </div>
+              ) : (
+                <>
+                  <CodeBoxes code={code} label="Pair ID" />
+                  <p className="kd-wz-meta" aria-live="polite">
+                    {setup?.name ?? name}
+                    {selected ? ` · ${boardHost(selected.base)}` : ""}
+                    {!claimed && codeLeft !== null ? ` · expires in ${mmss(codeLeft)}` : ""}
+                  </p>
+                  {claimed && (
+                    <p className="kd-wz-wait" aria-live="polite">
+                      <span className="kd-wz-pulse" aria-hidden="true" />
+                      Waiting for the board to connect…
+                    </p>
+                  )}
+                </>
+              )}
+
+              <ErrorLine error={error} />
+              <div className="kd-wz-actions">
+                <button type="button" className="kd-btn" onClick={() => setStep("name")} disabled={busy || claimed}>
+                  Back
+                </button>
+                {!claimed ? (
+                  <button type="button" className="kd-btn kd-btn--primary" onClick={() => void confirmCode()} disabled={busy || codeLeft === 0}>
+                    {busy ? "Confirming…" : "Confirm"}
+                  </button>
+                ) : (
+                  <button type="button" className="kd-btn kd-btn--primary" disabled={!online} onClick={() => setStep("kiro")}>
+                    Continue
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
           {step === "pair" && board && code && (
             <>
-              <p className="kd-eyebrow kd-eyebrow--accent">Step 2 of 4</p>
+              <p className="kd-eyebrow kd-eyebrow--accent">{stepLabel}</p>
               <h1 id="kd-wz-title" ref={headingRef} tabIndex={-1}>
                 {online ? `${board.name} is online` : `Pair ${board.name}`}
               </h1>
@@ -369,18 +613,16 @@ export function BoardWizard({
                       </button>
                     )}
                   </p>
-
                   <label className="kd-wz-field">
                     <span>Agent env file on the board</span>
                     <input className="input mono" value={envFile} onChange={(e) => setEnvFile(e.target.value)} spellCheck={false} />
-                    <small>The EnvironmentFile of your kirodesk-agent service. The command writes the board's credentials there.</small>
+                    <small>The EnvironmentFile of your kirodesk-agent service. The command writes the board&apos;s credentials there.</small>
                   </label>
                   <pre className="kd-wz-cmd">{command}</pre>
                   <div className="kd-wz-inline">
                     <CopyButton text={command} label="Copy command" />
                     <CopyButton text={code} label="Copy code" />
                   </div>
-
                   <p className="kd-wz-wait" aria-live="polite">
                     <span className="kd-wz-pulse" aria-hidden="true" />
                     Waiting for {board.name} to connect…
@@ -388,11 +630,7 @@ export function BoardWizard({
                 </>
               )}
 
-              {error && (
-                <p className="kd-wz-error" role="alert">
-                  {error}
-                </p>
-              )}
+              <ErrorLine error={error} />
               <div className="kd-wz-actions">
                 <button type="button" className="kd-btn" onClick={() => onClose(true)}>
                   Finish later
@@ -406,7 +644,7 @@ export function BoardWizard({
 
           {step === "kiro" && board && (
             <>
-              <p className="kd-eyebrow kd-eyebrow--accent">Step 3 of 4</p>
+              <p className="kd-eyebrow kd-eyebrow--accent">{stepLabel}</p>
               <h1 id="kd-wz-title" ref={headingRef} tabIndex={-1}>
                 {kiroConnected ? "Kiro is connected" : "Connect Kiro"}
               </h1>
@@ -419,7 +657,7 @@ export function BoardWizard({
               {!account && !kiroUnsupported && (
                 <p className="kd-wz-wait" aria-live="polite">
                   <span className="kd-wz-pulse" aria-hidden="true" />
-                  Checking the board's Kiro account…
+                  Checking the board&apos;s Kiro account…
                 </p>
               )}
 
@@ -453,7 +691,7 @@ export function BoardWizard({
                       />
                       <span>
                         <strong>IAM Identity Center</strong>
-                        <small>Your organisation's Kiro Pro sign-in.</small>
+                        <small>Your organisation&apos;s Kiro Pro sign-in.</small>
                       </span>
                     </label>
                   </fieldset>
@@ -479,11 +717,7 @@ export function BoardWizard({
                     Kiro accounts that sign in with Google or GitHub cannot be connected from here. See “Signing in over SSH” in
                     docs/EDGE_SETUP.md.
                   </p>
-                  {error && (
-                    <p className="kd-wz-error" role="alert">
-                      {error}
-                    </p>
-                  )}
+                  <ErrorLine error={error} />
                   <div className="kd-wz-actions">
                     <button type="button" className="kd-btn" onClick={() => setStep("done")}>
                       Skip for now
@@ -533,11 +767,7 @@ export function BoardWizard({
 
               {kiroUnsupported && (
                 <>
-                  {error && (
-                    <p className="kd-wz-error" role="alert">
-                      {error}
-                    </p>
-                  )}
+                  <ErrorLine error={error} />
                   <div className="kd-wz-actions">
                     <button type="button" className="kd-btn" onClick={() => void loadKiro()}>
                       Try again
@@ -599,7 +829,7 @@ export function BoardWizard({
         <aside className="kd-wz-aside" aria-label="How it works">
           <h2>How it works</h2>
           <ol className="kd-wz-timeline">
-            {STEPS.map((s, i) => (
+            {steps.map((s, i) => (
               <li key={s.id} data-state={i < stepIndex ? "done" : i === stepIndex ? "on" : "todo"}>
                 <span className="kd-wz-dot">{i < stepIndex ? "✓" : i + 1}</span>
                 <div>
@@ -610,9 +840,9 @@ export function BoardWizard({
             ))}
           </ol>
           <div className="kd-wz-facts">
-            <p>The board only dials out. It opens no ports and needs no VPN.</p>
+            {mode === "usb" && <p>The board answers setup only on the USB cable and on itself, and stops once it is paired.</p>}
+            <p>After pairing it only dials out. It opens no ports and needs no VPN.</p>
             <p>Code, specs and the Kiro sign-in stay on the board. KiroDesk never sees the Kiro tokens.</p>
-            <p>Owners can give members access to this board later, under the board's Details.</p>
           </div>
         </aside>
       </div>

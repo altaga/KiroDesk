@@ -1099,3 +1099,28 @@ kbd {
   .kd-wz-choices, .kd-wz-pair-fields { grid-template-columns: 1fr; }
 }
 
+
+/* Wizard: discovery */
+.kd-wz-found { display: grid; gap: 10px; margin: 6px 0 0; padding: 0; border: 0; }
+.kd-wz-found .kd-wz-choice { align-items: center; }
+.kd-wz-found .kd-wz-choice > span:nth-of-type(1) { flex: 1; }
+.kd-wz-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--border-amber);
+  border-radius: 999px;
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.kd-wz-empty {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.kd-wz-empty ul { margin: 0; padding-inline-start: 20px; color: var(--ink-secondary); font-size: 13.5px; line-height: 1.6; }
+.kd-wz-actions .kd-link-btn { align-self: center; text-align: start; }
+

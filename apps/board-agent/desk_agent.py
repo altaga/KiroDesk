@@ -12,6 +12,8 @@ import posixpath
 import re
 import stat
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -368,13 +370,284 @@ def pair_main(argv: list[str]) -> int:
     return 0
 
 
+# ---------- USB setup mode (board-initiated pairing) ----------
+#
+# While the board has no credentials, the agent answers `/setup` on the USB gadget link
+# (192.168.55.1) and on loopback, nowhere else. The KiroDesk wizard runs in the owner's browser
+# and talks to it directly: GET says the board is unpaired, POST names it and makes the board ask
+# the cloud for a Pair ID. The owner confirms that code in KiroDesk; the board's next poll gets
+# its device token, saves it, stops serving `/setup` and dials out like any paired board.
+
+_SETUP_NAME_RE = re.compile(r"^[^\x00-\x1f<>]{1,64}$")
+SETUP_POLL_SECONDS = 2.0
+SETUP_MAX_BODY = 4096
+
+
+class BoardPairing:
+    """Ask the cloud for a code, then poll until an owner confirms it."""
+
+    def __init__(self, cloud_url: str, on_paired: Any, client_factory: Any = None) -> None:
+        self._cloud = validate_cloud_url(cloud_url)
+        self._on_paired = on_paired
+        self._client_factory = client_factory or (lambda: httpx.Client(timeout=20.0, follow_redirects=False))
+        self._lock = threading.Lock()
+        self.status = "idle"
+        self.code: str | None = None
+        self.expires_at = 0.0
+        self.error: str | None = None
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            live = bool(self.code) and self.expires_at > time.time()
+            return {
+                "pair_status": self.status if (self.status != "pending" or live) else "expired",
+                "code": self.code if live else None,
+                "expires_in": max(0, int(self.expires_at - time.time())) if live else None,
+                "error": self.error,
+            }
+
+    def start(self, name: str) -> None:
+        with self._lock:
+            if self.status == "paired" or (self.status == "pending" and self.code and self.expires_at > time.time()):
+                return
+        with self._client_factory() as client:
+            response = client.post(
+                f"{self._cloud}/v1/pair/start",
+                json={"name": name, "hostname": _setup_hostname(), "arch": platform.machine() or "unknown"},
+            )
+        if response.status_code != 201:
+            raise RuntimeError("KiroDesk did not accept the pairing request.")
+        data = (response.json() or {}).get("data") or {}
+        code, poll_token = str(data.get("code") or ""), str(data.get("poll_token") or "")
+        if not re.fullmatch(r"[A-Z0-9]{4}-[A-Z0-9]{4}", code) or not re.fullmatch(r"[a-f0-9]{64}", poll_token):
+            raise RuntimeError("KiroDesk returned an unexpected pairing response.")
+        ttl = int(data.get("expires_in") or 600)
+        with self._lock:
+            self.status, self.code, self.error = "pending", code, None
+            self.expires_at = time.time() + ttl
+        threading.Thread(target=self._poll, args=(poll_token, ttl), daemon=True).start()
+
+    def _poll(self, poll_token: str, ttl: int) -> None:
+        deadline = time.time() + max(30, ttl)
+        with self._client_factory() as client:
+            while time.time() < deadline:
+                try:
+                    response = client.post(f"{self._cloud}/v1/pair/poll", json={"poll_token": poll_token})
+                except httpx.HTTPError:
+                    time.sleep(SETUP_POLL_SECONDS)
+                    continue
+                if response.status_code in (404, 410):
+                    break
+                if response.status_code != 200:
+                    time.sleep(SETUP_POLL_SECONDS)
+                    continue
+                data = (response.json() or {}).get("data") or {}
+                if data.get("status") == "paired" and data.get("device_token") and data.get("device_id"):
+                    with self._lock:
+                        self.status, self.code = "paired", None
+                    self._on_paired(str(data["device_id"]), str(data["device_token"]))
+                    return
+                time.sleep(SETUP_POLL_SECONDS)
+        with self._lock:
+            if self.status == "pending":
+                self.status, self.code, self.error = "expired", None, "The Pair ID expired. Start again."
+
+
+def _setup_hostname() -> str:
+    import socket
+
+    try:
+        return socket.gethostname()[:64] or "board"
+    except OSError:
+        return "board"
+
+
+class SetupServer:
+    """Serve `/setup` on the USB link and loopback until the board is paired."""
+
+    def __init__(
+        self,
+        *,
+        cloud_url: str,
+        hosts: list[str],
+        port: int,
+        origins: list[str],
+        on_paired: Any,
+        client_factory: Any = None,
+        paired_grace: float = 4.0,
+    ) -> None:
+        self.paired = threading.Event()
+        self.credentials: tuple[str, str] | None = None
+        self._hosts = hosts
+        self._port = port
+        self._origins = set(origins)
+        self._stop = threading.Event()
+        self._servers: list[Any] = []
+        self._name: str | None = None
+        self.ports: dict[str, int] = {}
+
+        def _done(device_id: str, device_token: str) -> None:
+            self.credentials = (device_id, device_token)
+            on_paired(device_id, device_token)
+            # Let the wizard read "paired" before the page goes away.
+            threading.Timer(paired_grace, self.paired.set).start()
+
+        self.pairing = BoardPairing(cloud_url, _done, client_factory)
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "product": "kirodesk",
+            "hostname": _setup_hostname(),
+            "arch": platform.machine() or "unknown",
+            "name": self._name or _setup_hostname(),
+            "paired": self.pairing.status == "paired",
+            **self.pairing.snapshot(),
+        }
+
+    def start(self) -> None:
+        for host in self._hosts:
+            threading.Thread(target=self._serve_host, args=(host,), daemon=True).start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        for server in self._servers:
+            server.shutdown()
+            server.server_close()
+
+    def _serve_host(self, host: str) -> None:
+        from http.server import ThreadingHTTPServer
+
+        # The USB gadget address only exists while the cable is plugged in: keep retrying.
+        while not self._stop.is_set():
+            try:
+                server = ThreadingHTTPServer((host, self._port), self._handler())
+            except OSError as exc:
+                logger.info("Setup not on %s:%s yet (%s); retrying", host, self._port, type(exc).__name__)
+                self._stop.wait(10)
+                continue
+            self._servers.append(server)
+            self.ports[host] = server.server_address[1]
+            logger.info("Setup ready on http://%s:%s/setup", host, server.server_address[1])
+            server.serve_forever(poll_interval=0.5)
+            return
+
+    def _handler(self) -> Any:
+        from http.server import BaseHTTPRequestHandler
+
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            server_version = "KiroDeskSetup"
+
+            def log_message(self, fmt: str, *args: Any) -> None:
+                return
+
+            def _allowed_origin(self) -> str | None:
+                origin = self.headers.get("Origin") or ""
+                return origin if origin in owner._origins else None
+
+            def _cors(self) -> None:
+                origin = self._allowed_origin()
+                if origin:
+                    self.send_header("Access-Control-Allow-Origin", origin)
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                    # Chrome Private Network Access: let the KiroDesk page reach this board.
+                    self.send_header("Access-Control-Allow-Private-Network", "true")
+
+            def _json(self, status: int, payload: dict[str, Any]) -> None:
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self._cors()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_OPTIONS(self) -> None:  # noqa: N802
+                self.send_response(204)
+                self._cors()
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_GET(self) -> None:  # noqa: N802
+                if self.path.split("?")[0] != "/setup":
+                    self._json(404, {"ok": False, "error": "not_found"})
+                    return
+                self._json(200, owner.status())
+
+            def do_POST(self) -> None:  # noqa: N802
+                if self.path.split("?")[0] != "/setup":
+                    self._json(404, {"ok": False, "error": "not_found"})
+                    return
+                if not self._allowed_origin():
+                    self._json(403, {"ok": False, "error": "Open the setup from KiroDesk."})
+                    return
+                if owner.pairing.status == "paired":
+                    self._json(409, {"ok": False, "error": "This board is already paired."})
+                    return
+                try:
+                    length = min(int(self.headers.get("Content-Length") or 0), SETUP_MAX_BODY)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except (ValueError, json.JSONDecodeError):
+                    body = {}
+                name = " ".join(str((body or {}).get("name") or "").split())[:64]
+                if not _SETUP_NAME_RE.match(name):
+                    self._json(400, {"ok": False, "error": "Give the board a name (up to 64 characters)."})
+                    return
+                owner._name = name
+                try:
+                    owner.pairing.start(name)
+                except (httpx.HTTPError, RuntimeError, ValueError):
+                    self._json(502, {"ok": False, "error": "The board could not reach KiroDesk. Check its internet connection."})
+                    return
+                self._json(200, owner.status())
+
+        return Handler
+
+
+def _csv(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def setup_and_wait(env_file: Path) -> tuple[str, str]:
+    """Run USB setup until an owner confirms the board, save its credentials, return them."""
+    cloud_url = os.environ.get("CLOUD_URL", "").strip()
+    if not cloud_url:
+        raise SystemExit("Not paired and CLOUD_URL is not set: cannot start USB setup.")
+
+    def _save(device_id: str, device_token: str) -> None:
+        write_env_values(env_file, {"CLOUD_RELAY_URL": relay_url_for(cloud_url), "DEVICE_TOKEN": device_token})
+        logger.info("Paired as board %s; credentials saved", device_id)
+
+    server = SetupServer(
+        cloud_url=cloud_url,
+        hosts=_csv(os.environ.get("KIRODESK_SETUP_HOSTS", "192.168.55.1,127.0.0.1")),
+        port=int(os.environ.get("KIRODESK_SETUP_PORT", "8800")),
+        origins=_csv(os.environ.get("KIRODESK_SETUP_ORIGINS", "https://kirodesk.vercel.app,http://localhost:3000")),
+        on_paired=_save,
+    )
+    server.start()
+    logger.info("Not paired: waiting for setup from KiroDesk over USB")
+    server.paired.wait()
+    server.stop()
+    assert server.credentials is not None
+    return relay_url_for(cloud_url), server.credentials[1]
+
+
 def main() -> None:
     """CLI entrypoint configured via environment variables (or `--pair CODE` to onboard)."""
     if "--pair" in sys.argv[1:]:
         sys.exit(pair_main(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    relay_url = os.environ["CLOUD_RELAY_URL"]
-    device_token = os.environ["DEVICE_TOKEN"]
+    relay_url = os.environ.get("CLOUD_RELAY_URL", "").strip()
+    device_token = os.environ.get("DEVICE_TOKEN", "").strip()
+    if not relay_url or not device_token:
+        env_file = Path(os.environ.get("DESK_ENV_FILE", "/etc/kiro-desk/agent.env"))
+        relay_url, device_token = setup_and_wait(env_file)
     local_api_url = os.environ.get("LOCAL_API_URL", "http://127.0.0.1:8000")
     operator_token = os.environ.get("KIRODESK_OPERATOR_TOKEN") or None
     asyncio.run(

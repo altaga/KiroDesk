@@ -1,5 +1,5 @@
 import { handleAuthRoute } from "./auth";
-import { handleBoardRoute, handlePairingClaim } from "./boards";
+import { handleBoardRoute, handlePairingClaim, handlePairPoll, handlePairStart } from "./boards";
 import { handleChatRoute } from "./chats";
 import { sha256Hex, timingSafeEqual } from "./crypto";
 import type { Env } from "./env";
@@ -41,6 +41,14 @@ export default {
 
       if (url.pathname === "/v1/pairing/claim" && request.method === "POST") {
         return await handlePairingClaim(request, env, requestId, cors);
+      }
+
+      // Board-initiated pairing for USB onboarding: called by the unpaired board itself.
+      if (url.pathname === "/v1/pair/start" && request.method === "POST") {
+        return await handlePairStart(request, env, requestId, cors);
+      }
+      if (url.pathname === "/v1/pair/poll" && request.method === "POST") {
+        return await handlePairPoll(request, env, requestId, cors);
       }
 
       // Protected routes: authenticate the BFF (service token), then identify the account from
