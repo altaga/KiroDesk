@@ -4,10 +4,11 @@
 
 Your repositories, specs and credentials stay on an edge Linux/ARM64 board you control (or a reproducible Docker `board-emu` node). You start, follow and approve Kiro runs from your phone or any browser. The board dials out to a Cloudflare relay, so it needs no open ports and no VPN. Under the hood it runs headless `kiro-cli`, keeps quick questions on a local Ollama model, and shows everything in a Next.js 15 web app.
 
-- **Sovereign:** the work happens on your board. Only the context a task needs reaches the model; simple turns can stay local.
+- **Sovereign:** your code, specs and keys stay on your board. Quick questions can stay on the board's local Ollama model.
+- **What leaves the board:** chat history (prompts, answers and the tool timeline) is stored in your own Cloudflare D1 database, and all traffic passes through your Cloudflare Worker and Vercel app. In `kiro_cli` mode, prompts and the files Kiro reads are sent to Kiro's models.
 - **Mobile:** installable to a phone's home screen; the interface is built phone-first.
-- **In control:** Kiro asks before it writes files or runs commands; hooks block dangerous actions; commands can run in a sandbox; every tool call is logged.
-- **Uses Kiro end to end:** custom agents, specs, steering, hooks, skills, workflows, MCP, memory and a Power are all wired into the product.
+- **In control:** Kiro asks before it writes files or runs commands, and each approval covers only the request Kiro raised. A guard hook installed in every project blocks destructive, privileged and secret-reading commands. Shell commands can run in Kiro's sandbox (`KIRO_SANDBOX=true`, off by default). Hooks keep a tool-call log on the board.
+- **Uses Kiro end to end:** custom agents, specs, steering, hooks, skills, workflows, MCP and memory are wired into the product. The `kirodesk-board` Power in `powers/` packages the board tools for Kiro IDE and CLI users.
 
 ---
 
@@ -55,7 +56,7 @@ KiroDesk tracks its own engineering rules, specifications, and automation direct
   - `outbound-relay-and-agent/` — Outbound WebSocket proxy, D1 schema, `DeviceRelay` Durable Object, and Docker `board-emu`.
   - `operator-cockpit-web/` — Same-origin Next.js BFF, CSRF boundary, and 3-column workstation UI.
 - **Hooks (`.kiro/hooks/`):**
-  - `security-guard.json` — `v1` `PostFileSave` workspace hook targeting `apps/(api|cloud|web)/` source files.
+  - `security-guard.json` — `v1` hooks: `PreToolUse` guards for `shell` and `write` (`guard.py`, exit code 2 blocks), a `PostToolUse` audit trail (`audit.py`, written to `.kiro/audit/tools.jsonl` on the board) and a `PostFileSave` secret scan. The edge API copies the guard and audit hooks into every project and refuses `kiro_cli` runs where the guard is missing.
 - **MCP Settings (`.kiro/settings/mcp.json`):** Workspace MCP server configuration.
 
 ---
@@ -69,10 +70,13 @@ KiroDesk tracks its own engineering rules, specifications, and automation direct
 | `local` *(default)* | Routes lightweight prompts to local Ollama (`OLLAMA_MODEL`, e.g., `qwen2.5:1.5b`) | `0` |
 | `kiro_cli` | Executes `kiro-cli chat --no-interactive --output-format stream-json --trust-workspace --trust-tools fs_read,grep,glob` | Metered |
 
+The board's `KIRO_ENGINE_MODE` is a ceiling: a request may step down to `local`, but a `kiro_cli` request on a `local` board is refused (`403 KIRO_MODE_FORBIDDEN`).
+
 Safeguards built into `apps/api/app/kiro/`:
-- `SessionRunGuard` caps live runs per session via `KIRO_MAX_RUNS_PER_SESSION` (`429 KIRO_RUN_LIMIT_REACHED`).
+- `SessionRunGuard` caps live runs per session (`KIRO_MAX_RUNS_PER_SESSION`, `429 KIRO_RUN_LIMIT_REACHED`) and per account per UTC day (`KIRO_MAX_RUNS_PER_DAY`, default 30, `429 KIRO_DAILY_LIMIT_REACHED`). Counts are saved next to the edge database, so a restart does not reset them. The monthly credit limit per user is enforced by the web app and the Worker.
 - Automated test runs (`PYTEST_CURRENT_TEST`) block live `kiro-cli` invocation (`403 KIRO_TEST_LOCK`).
-- `--trust-all-tools`, `-a`, and wildcard tool tokens (`*`, `all`) are rejected at config validation and argv construction.
+- `KIRO_TRUST_TOOLS` accepts read-only tools only: wildcards, `all`, option-like tokens and write or shell tools (`write`, `fs_write`, `shell`, `execute_bash`) are rejected at config validation.
+- Write and shell access is granted per action: when Kiro stops for approval, the board records a single-use grant (30 minutes) for that session and Kiro session, and only a resume that presents it is trusted (`403 APPROVAL_NOT_GRANTED` otherwise). Commands the guardrails forbid are never offered for approval.
 
 ---
 
@@ -106,6 +110,7 @@ npm run dev
 ```bash
 cd apps/board-emu
 cp .env.example .env
+# Set KIRODESK_OPERATOR_TOKEN in .env (there is no default); the API listens on 127.0.0.1 only
 docker compose up --build
 ```
 
@@ -140,9 +145,11 @@ cd apps/web && npx tsc --noEmit && npm run build
 ## Security Design
 
 - **Zero Inbound Ports:** Edge nodes dial out over WebSocket to `DeviceRelay`; no ports are exposed on the host firewall.
-- **Same-Origin BFF:** `apps/web` stores zero tokens in browser JS or `localStorage`/`sessionStorage`; `/api/desk/[...path]` enforces `Sec-Fetch-Site`, `Origin`, and `X-Requested-With` CSRF validation plus a strict upstream route allowlist.
+- **Same-Origin BFF:** `apps/web` stores zero tokens in browser JS or `localStorage`/`sessionStorage`; the session lives in an `HttpOnly; Secure; SameSite=Strict` cookie. `/api/desk/[...path]` enforces `Sec-Fetch-Site`, `Origin`, and `X-Requested-With` CSRF validation, a strict upstream route allowlist, and JSON-only request bodies.
+- **Identity from the session:** the Worker identifies the user from the session token the BFF forwards (`X-KD-Session`), never from ids in the request body. Passwords are checked in the Worker: the BFF derives the scrypt key, the Worker compares it and stores only a SHA-256 of it, and no password hash ever leaves the Worker.
+- **Per-user board access:** owners use every board; members use only the boards an owner assigns to them. Any other board returns `404`.
 - **Hashed Device Credentials:** `apps/cloud` stores SHA-256 hashes (`token_hash`) in D1 and compares bearer tokens in constant time.
-- **Human-in-the-Loop Guardrails:** `app/chat/guardrails.py` blocks destructive commands (`rm -rf /`, `sudo`, `mkfs`, `dd if=`, piped remote shell scripts) with `403 ACTION_BLOCKED`, while mutating tools (`patch`, `write`, `edit`, `run`, `install`) pause for explicit operator approval.
+- **Human-in-the-Loop Guardrails:** the guard hook (`.kiro/hooks/guard.py`) blocks destructive, privileged and secret-reading commands inside Kiro runs. `app/chat/guardrails.py` applies the same rules to approval requests (`403 ACTION_BLOCKED`), and a gated command that matches them is never offered for approval.
 - **Path-Safe Inspectors:** Both `/api/kiro/workspace/file` and `/api/edge/file` verify `Path.resolve().is_relative_to(...)` and block access to `.env*`, `secrets.env`, `.git`, `.venv`, and key/certificate files.
 
 ---

@@ -17,28 +17,28 @@ KiroDesk/
 ├── apps/
 │   ├── api/                  # Edge FastAPI service
 │   │   ├── app/
-│   │   │   ├── auth/         # Local/device auth and session guards
-│   │   │   ├── chat/         # Chat orchestration, tool fences, approval gates
-│   │   │   ├── devices/      # Node identity, capabilities, pairing claim flow
-│   │   │   ├── edge/         # Files, CLI, services, preview, identity, monitor
-│   │   │   ├── jobs/         # Persistent background tasks
-│   │   │   ├── kiro/         # Headless kiro-cli runner, NDJSON parser, guard, .kiro inspector
-│   │   │   ├── ops/          # Health and diagnostics
-│   │   │   ├── router/       # Hybrid tier selector (local Ollama / kiro_cli) and compression
-│   │   │   ├── sessions/     # Session history and state
-│   │   │   ├── setup/        # First-run bootstrap
-│   │   │   ├── telemetry/    # Latency, mode, and credit-saving metrics
-│   │   │   └── vault/        # Encrypted secret injection (never logged)
+│   │   │   ├── chat/         # Guardrails and the manual approval queue
+│   │   │   ├── edge/         # Files, node identity and telemetry (monitor)
+│   │   │   ├── kiro/         # kiro-cli runner, NDJSON normalizer, run guard, approval grants,
+│   │   │   │                 # security hooks, agents, assets, MCP, memory, projects, workflows
+│   │   │   ├── router/       # Advisory intent classifier and history compaction
+│   │   │   ├── config.py     # Fail-closed settings
+│   │   │   └── main.py       # App factory, auth middleware, error envelopes
 │   │   └── tests/            # pytest suite (forced KIRO_ENGINE_MODE=local)
-│   ├── board-agent/          # Outbound WebSocket proxy daemon
-│   ├── board-emu/            # Reproducible Docker x86_64 node environment
+│   ├── board-agent/          # Outbound WebSocket proxy daemon (kirodesk-agent.service)
+│   ├── board-emu/            # Docker x86_64 node running apps/api and the agent
 │   ├── board-mcp/            # Read-only board telemetry MCP server (used by kd-board-ops)
 │   ├── cloud/                # Cloudflare Worker + D1 + Durable Object DeviceRelay
-│   │   └── src/{auth,devices,gateway,ops,pairing,relay}/
+│   │   ├── migrations/       # D1 schema (0001–0007)
+│   │   └── src/              # index (routing), auth, session, boards, chats, http, crypto,
+│   │                         # relay/DeviceRelay
 │   └── web/                  # Next.js 15 operator cockpit + BFF (/api/desk/*)
-│       └── src/{app,features,lib,ui}/
+│       └── src/{app,features,lib}/
+├── docs/                     # Edge setup, Kiro tools reference, brand, onboarding notes
 ├── packages/
 │   └── shared/               # @kiro-desk/shared API types and client
+├── powers/                   # kirodesk-board Power for Kiro IDE and CLI users
+├── scripts/                  # Owner creation, board sync, sandbox setup, brand rendering
 ├── LICENSE                   # MIT License
 ├── package.json              # Root workspace scripts
 └── README.md
@@ -46,6 +46,7 @@ KiroDesk/
 
 ## Module Ownership Rules
 
-- **One writer per surface:** The edge node owns local disk, workspace files, and `kirodesk.db`; Cloudflare D1 owns user accounts, fleet registry, and pairing state.
+- **One writer per surface:** The edge node owns local disk, workspace files and its run-guard state; Cloudflare D1 owns user accounts, sessions, chat history, board membership, the fleet registry and pairing state.
 - **No direct browser-to-node calls:** Traffic flows `Browser -> Next BFF -> Cloud Relay -> Outbound Agent -> Edge API`.
+- **Identity comes from the session:** Worker routes act for the account behind the forwarded session token, never for an id in the request body.
 - **Single shared client:** Put shared DTOs and API helpers in `packages/shared` (`@kiro-desk/shared`) rather than duplicating HTTP clients inside `apps/web`.

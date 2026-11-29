@@ -93,8 +93,19 @@ kiro-cli whoami
 
 After the one-time login above, **no SSH tunnel or open firewall ports are required**. The edge node runs two systemd services:
 
-1. **Edge API (`kirodesk-api.service`):** FastAPI bound locally (`127.0.0.1:8000` or LAN) reading `/opt/kiro-desk/apps/api/.env` (`chmod 600`), with optional `KIRODESK_NODE_NAME` for clean fleet display labels.
-2. **Outbound Relay Agent (`kirodesk-agent.service`):** `apps/board-agent/desk_agent.py` dials **out** over WebSocket to `wss://<worker-host>/v1/agent/connect` using its hashed `DEVICE_TOKEN`, forwarding only allowlisted `/health` and `/api/*` requests to `http://127.0.0.1:8000`.
+1. **Edge API (`kirodesk-api.service`):** FastAPI bound to `127.0.0.1:8000` reading `/opt/kiro-desk/apps/api/.env` (`chmod 600`), with optional `KIRODESK_NODE_NAME` for clean fleet display labels. Do not bind it to the LAN: the relay is the only way in. Set `KIRO_ENGINE_MODE=kiro_cli` to allow Kiro runs; a `local` board refuses them. The repository does not ship a unit file for this service; write one that runs `uvicorn app.main:app --host 127.0.0.1 --port 8000` from `apps/api`.
+2. **Outbound Relay Agent (`kirodesk-agent.service`, unit file in `apps/board-agent/`):** `apps/board-agent/desk_agent.py` dials **out** over WebSocket to `wss://<worker-host>/v1/agent/connect` with its `DEVICE_TOKEN` (the cloud stores only a SHA-256 of it), forwarding only allowlisted `/health` and `/api/*` requests to `http://127.0.0.1:8000`. It reads `/etc/kiro-desk/agent.env` (`chmod 600`): `CLOUD_RELAY_URL`, `DEVICE_TOKEN`, `KIRODESK_OPERATOR_TOKEN` (the edge API's local token, different from the cloud's) and optional `LOCAL_API_URL`.
+
+### Pairing a board
+
+1. In the cockpit, an owner opens **Boards → Add board**, names it, and copies the one-time code (`KD-XXXX-XXXX`, valid 15 minutes).
+2. On the board run `python3 apps/board-agent/desk_agent.py --pair KD-XXXX-XXXX --cloud-url https://<worker-host> [--name "Board name"] [--env-file /etc/kiro-desk/agent.env]`. It writes `CLOUD_RELAY_URL` and `DEVICE_TOKEN` to the env file.
+3. Add `KIRODESK_OPERATOR_TOKEN` to the env file, then `sudo systemctl restart kirodesk-agent`.
+4. Members only see boards an owner assigns to them under **Boards → Details → Access**.
+
+### Security hooks on the board
+
+`kiro_cli` runs are refused unless the workspace carries the KiroDesk guard hook (`.kiro/hooks/security-guard.json` and `guard.py`). Sync `.kiro` to the board with `scripts/sync-kiro-to-board.ps1`; the edge API copies the guard and audit hooks into every other project before each run.
 
 ```mermaid
 flowchart TB

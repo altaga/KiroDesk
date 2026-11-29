@@ -41,8 +41,13 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def get_run_guard() -> SessionRunGuard:
-    """Return process-wide session run guard initialized from settings."""
-    return SessionRunGuard(max_runs_per_session=get_settings().kiro_max_runs_per_session)
+    """Return process-wide run guard; counts persist next to the edge database."""
+    settings = get_settings()
+    return SessionRunGuard(
+        max_runs_per_session=settings.kiro_max_runs_per_session,
+        max_runs_per_day=settings.kiro_max_runs_per_day,
+        state_path=settings.kirodesk_db_path.parent / "run-guard.json",
+    )
 
 
 @lru_cache(maxsize=1)

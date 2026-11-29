@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.kiro.security_hooks import ensure_security_hooks
 from app.kiro.types import KiroEngineError
 
 DEFAULT_PROJECT = "default"
@@ -132,4 +133,9 @@ def create_project(settings: Settings, name: str) -> dict[str, Any]:
     for sub in ("steering", "specs", "agents", "hooks", "settings"):
         (kiro / sub).mkdir(parents=True)
     (kiro / "steering" / "product.md").write_text(_STARTER_STEERING.format(name=name), encoding="utf-8")
+    try:
+        # New projects start guarded; every kiro_cli run re-checks and repairs this anyway.
+        ensure_security_hooks(target, settings.kiro_workspace_root)
+    except KiroEngineError:
+        pass
     return {"id": name, "name": name, "is_default": False, "has_kiro": True}

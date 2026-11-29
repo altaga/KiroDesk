@@ -326,7 +326,13 @@ export function Conversation({
                 >
                   Deny
                 </button>
-                {!pending.approve_token && <span className="kd-empty-note">This action cannot be approved remotely.</span>}
+                {!pending.approve_token && (
+                  <span className="kd-empty-note">
+                    {pending.blocked_reason
+                      ? `The board refuses this action: ${pending.blocked_reason}`
+                      : "This action cannot be approved remotely."}
+                  </span>
+                )}
               </div>
             ) : (
               <>

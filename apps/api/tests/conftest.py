@@ -17,6 +17,8 @@ def force_local_engine_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> I
     """Ensure automated tests always default to local mode and never spend Kiro credits."""
     monkeypatch.setenv("KIRO_ENGINE_MODE", "local")
     monkeypatch.setenv("KIRODESK_DB_PATH", str(tmp_path / "kirodesk-test.db"))
+    # Most tests use bare temporary workspaces; the guard-hook requirement is tested explicitly.
+    monkeypatch.setenv("KIRO_REQUIRE_GUARD_HOOKS", "false")
     get_settings.cache_clear()
     get_run_guard.cache_clear()
     get_grant_store.cache_clear()

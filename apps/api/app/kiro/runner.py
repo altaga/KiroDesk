@@ -17,7 +17,9 @@ import httpx
 
 from app.config import Settings
 from app.edge.monitor import get_node_metrics
+from app.chat.guardrails import RiskLevel, evaluate_action
 from app.kiro.grants import ApprovalGrantStore
+from app.kiro.security_hooks import ensure_security_hooks
 from app.kiro.guard import SessionRunGuard, is_test_environment
 from app.kiro.projects import resolve_project_root
 from app.kiro.agent_admin import ensure_generated_agent
@@ -332,6 +334,9 @@ class KiroRunner:
             )
 
         require_known_agent(self._project_root(request), request.agent)
+        if self._settings.kiro_require_guard_hooks:
+            # The PreToolUse guard is what stops destructive commands Kiro runs itself.
+            ensure_security_hooks(self._project_root(request), self._settings.kiro_workspace_root)
         approvals = validate_approval_tokens(
             request.approve_tools,
             allow_shell=self._settings.kiro_allow_shell_approval,
@@ -697,6 +702,12 @@ class KiroRunner:
                     )
 
             pending = dict(normalizer.interaction) if gated and normalizer.interaction else None
+            if pending and pending.get("interaction_type") == "tool_approval" and pending.get("approve_token"):
+                verdict = evaluate_action(str(pending.get("tool_title") or "run"), str(pending.get("tool_input") or ""))
+                if verdict.risk == RiskLevel.BLOCKED:
+                    # Never offer an approval for a command the guardrails forbid outright.
+                    pending["approve_token"] = None
+                    pending["blocked_reason"] = verdict.reason
             if pending and pending.get("interaction_type") == "tool_approval" and pending.get("approve_token"):
                 grant = self._grants.issue(
                     session_id=request.session_id,

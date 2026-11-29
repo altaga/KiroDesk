@@ -43,3 +43,23 @@ Source: architecture audit of the promises in README.md, the steering files and 
 ## R7. Secrets
 
 - R7.1 The cloud operator token SHALL be rotated to a new random value, distinct from every board's local token.
+
+## R8. Guard hooks in every project (phase 2)
+
+- R8.1 Before a kiro_cli run, the edge API SHALL make sure the project carries the KiroDesk PreToolUse guard (shell and write) and the audit hook, copying them from the default workspace and restoring edited or deleted copies.
+- R8.2 WHEN the guard cannot be put in place, THEN the run SHALL be refused with 503 KIRO_GUARD_MISSING before any process starts.
+- R8.3 New projects SHALL be created with the guard installed.
+
+## R9. Guardrails on the execution path (phase 2)
+
+- R9.1 WHEN Kiro stops for approval of a command the guardrails forbid, THEN no grant SHALL be issued and the cockpit SHALL show why.
+- R9.2 The guardrails SHALL block the same command classes as guard.py, including split or long-form flags (rm -r -f, --no-preserve-root) and su/doas/pkexec.
+
+## R10. Persistent run caps (phase 2)
+
+- R10.1 Per-session run counts SHALL survive an edge API restart.
+- R10.2 Live runs SHALL also be capped per account per UTC day (KIRO_MAX_RUNS_PER_DAY), so rotating session ids does not bypass the cap.
+
+## R11. Honest product copy (phase 3)
+
+- R11.1 The README, login page, site metadata, steering and setup docs SHALL describe what leaves the board (chat history in D1; prompts and read files to Kiro in kiro_cli mode) and SHALL NOT list features that do not exist (terminal, background jobs, vault).

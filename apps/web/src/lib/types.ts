@@ -57,6 +57,10 @@ export interface KiroInteractionPayload {
   tool_title: string | null;
   tool_input: string | null;
   approve_token: string | null;
+  /** Set by the board when this approval is tied to a server-side grant. */
+  approval_id?: string;
+  /** Set when the board's guardrails forbid the action outright. */
+  blocked_reason?: string;
 }
 
 export interface KiroResultPayload {

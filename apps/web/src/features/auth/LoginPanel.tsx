@@ -9,7 +9,7 @@ const PILLARS = [
   {
     Icon: LockIcon,
     title: "Data sovereignty",
-    text: "Repos, specs and keys stay on your board.",
+    text: "Code, specs and keys stay on your board. Chat history stays in your own Cloudflare account.",
   },
   {
     Icon: PhoneIcon,
@@ -19,7 +19,7 @@ const PILLARS = [
   {
     Icon: ShieldIcon,
     title: "Human-in-the-loop",
-    text: "Command sandbox, hooks and tool approvals.",
+    text: "Per-action approvals and a guard hook in every project. Optional command sandbox.",
   },
 ];
 

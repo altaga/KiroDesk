@@ -26,11 +26,11 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "KiroDesk", statusBarStyle: "black-translucent" },
   title: "KiroDesk — Sovereign Kiro, controlled from anywhere",
   description:
-    "KiroDesk upgrades Kiro for data sovereignty: your code and data stay on an edge board you control, and you drive Kiro from any browser or your phone, with approvals, hooks and a sandbox keeping you in control.",
+    "KiroDesk upgrades Kiro for data sovereignty: your code, specs and keys stay on an edge board you control, and you drive Kiro from any browser or your phone, with per-action approvals and guard hooks keeping you in control.",
   applicationName: "KiroDesk",
   openGraph: {
     title: "KiroDesk — Sovereign Kiro, controlled from anywhere",
-    description: "Data sovereignty for Kiro: code and data stay on your own edge board; drive Kiro from your phone or any browser.",
+    description: "Data sovereignty for Kiro: code, specs and keys stay on your own edge board; drive Kiro from your phone or any browser.",
     type: "website",
   },
 };

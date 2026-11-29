@@ -27,6 +27,10 @@ class Settings(BaseSettings):
 
     kiro_engine_mode: EngineMode = EngineMode.LOCAL
     kiro_max_runs_per_session: int = Field(default=3, ge=1, le=50)
+    # Live kiro_cli runs per account per UTC day, whatever session ids it uses. Persisted on disk.
+    kiro_max_runs_per_day: int = Field(default=30, ge=1, le=1000)
+    # Refuse kiro_cli runs in a workspace that lacks the KiroDesk PreToolUse guard hook.
+    kiro_require_guard_hooks: bool = True
     kiro_engine: Literal["v2", "v3"] = "v3"
     kiro_default_model: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
     kiro_allow_shell_approval: bool = False
