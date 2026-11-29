@@ -282,3 +282,31 @@ def test_factory_reset_does_not_follow_a_symlink(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(kiro_login, "kiro_identities_dir", lambda: link)
     assert kiro_login._remove_identities() == 1
     assert not link.exists() and (outside / "keep").exists()
+
+
+@pytest.mark.asyncio
+async def test_whoami_reads_identity_center_output_with_profile_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Identity Center prints the JSON first and then plain profile lines (seen on a real board)."""
+    out = (
+        '{"accountType":"IamIdentityCenter","startUrl":"https://d-0123456789.awsapps.com/start",'
+        '"region":"us-east-1","email":"dev@corp.example"}\n'
+        "\n"
+        "Profile:\n"
+        "KiroProfile-us-east-1\n"
+        "arn:aws:codewhisperer:us-east-1:000000000000:profile/EXAMPLE\n"
+    )
+
+    async def fake_run(argv: list[str], timeout: float, cwd: str | None = None) -> tuple[int, str]:
+        return 0, out
+
+    monkeypatch.setattr(kiro_login, "cli_argv", lambda _settings: ["kiro-cli"])
+    monkeypatch.setattr(kiro_login, "_run", fake_run)
+    account = await whoami(SETTINGS)
+    assert account["signed_in"] is True
+    assert account["account_type"] == "IamIdentityCenter"
+    assert account["start_url"] == "https://d-0123456789.awsapps.com/start" and account["region"] == "us-east-1"
+
+
+@pytest.mark.parametrize("out", ["", "Not logged in\n", "Profile:\nKiroProfile\n", "{not json}\n"])
+def test_first_json_object_ignores_non_json(out: str) -> None:
+    assert kiro_login._first_json_object(out) is None

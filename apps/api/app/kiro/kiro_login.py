@@ -79,13 +79,29 @@ async def _run(argv: list[str], timeout: float, cwd: str | None = None) -> tuple
     return proc.returncode or 0, out.decode("utf-8", errors="replace")
 
 
+def _first_json_object(text: str) -> dict[str, Any] | None:
+    """The first line of `text` that is a JSON object.
+
+    `kiro-cli whoami -f json` prints one JSON line for Builder ID, but for IAM Identity Center it
+    prints the JSON first and then plain "Profile:" lines, so the last line is not the account.
+    """
+    for line in _ANSI_RE.sub("", text).splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
 async def whoami(settings: Settings) -> dict[str, Any]:
     """Who the board's kiro-cli is signed in as: email and method only."""
     _, out = await _run([*cli_argv(settings), "whoami", "-f", "json"], WHOAMI_TIMEOUT_SECONDS)
-    try:
-        data = json.loads(out.strip().splitlines()[-1]) if out.strip() else None
-    except (ValueError, IndexError):
-        data = None
+    data = _first_json_object(out)
     if not isinstance(data, dict) or not data.get("email"):
         return {"signed_in": False, "email": None, "provider": None, "account_type": None, "start_url": None, "region": None}
     # The organisation's start URL and region are not secrets; the cockpit shows them and reuses
