@@ -16,6 +16,7 @@ import { CloseIcon } from "@/components/Icons";
 import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
 
 import { KiroConnect } from "../boards/KiroConnect";
+import { removeBoardCompletely } from "../boards/removeBoard";
 
 import type { KiroBalance, UsageInfo } from "./types";
 
@@ -61,6 +62,8 @@ interface Props {
   isOwner: boolean;
   /** The board's Kiro account changed from the card. */
   onKiroChanged: () => void;
+  /** The board was removed completely. */
+  onBoardRemoved: () => void;
   chatCredits: number;
   creditsSaved: number;
   status: KiroStatusData | null;
@@ -319,6 +322,25 @@ export function Inspector(p: Props) {
             {p.isOwner && p.boardId && (
               <Card title="Kiro account">
                 <KiroConnect key={p.boardId} boardId={p.boardId} boardName={p.boardName} variant="panel" onChanged={p.onKiroChanged} />
+              </Card>
+            )}
+            {p.isOwner && p.boardId && (
+              <Card title="Remove board">
+                <p className="kd-empty-note">
+                  Signs {p.boardName} out of every Kiro account, deletes its Kiro data and its pairing, and puts it back in setup mode
+                  so you can add it again.
+                </p>
+                <div className="kd-wz-inline">
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn--danger"
+                    onClick={async () => {
+                      if (p.boardId && (await removeBoardCompletely({ id: p.boardId, name: p.boardName }))) p.onBoardRemoved();
+                    }}
+                  >
+                    Remove {p.boardName} completely
+                  </button>
+                </div>
               </Card>
             )}
             <Card title="Node" aside={p.metrics?.hostname}>

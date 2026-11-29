@@ -1298,6 +1298,11 @@ ${body}` : body;
           boardName={boardName}
           isOwner={isOwner}
           onKiroChanged={() => void loadKiroBalance(true)}
+          onBoardRemoved={() => {
+            setInspectorOpen(false);
+            setBoardId(null);
+            void refreshCockpit();
+          }}
           chatCredits={creditsUsedTotal}
           creditsSaved={creditsSavedTotal}
           status={status}

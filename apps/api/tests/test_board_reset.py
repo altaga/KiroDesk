@@ -1,0 +1,165 @@
+"""Removing a board resets it: the agent forgets its pairing and returns to setup mode."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import httpx
+import pytest
+
+
+def _agent() -> ModuleType:
+    path = Path(__file__).resolve().parents[2] / "board-agent" / "desk_agent.py"
+    spec = importlib.util.spec_from_file_location("kirodesk_board_agent_reset", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _env(tmp_path: Path) -> Path:
+    env = tmp_path / "agent.env"
+    env.write_text("LOCAL_API_URL=http://127.0.0.1:8000\nDEVICE_TOKEN=secret-token\nCLOUD_RELAY_URL=wss://relay.example/v1/agent/connect\nCLOUD_URL=https://relay.example\n")
+    return env
+
+
+def test_unpair_removes_only_the_pairing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    monkeypatch.setenv("DEVICE_TOKEN", "secret-token")
+    monkeypatch.setenv("CLOUD_RELAY_URL", "wss://relay.example/v1/agent/connect")
+    agent.unpair(env)
+    text = env.read_text()
+    assert "DEVICE_TOKEN" not in text and "CLOUD_RELAY_URL" not in text
+    assert "LOCAL_API_URL=http://127.0.0.1:8000" in text and "CLOUD_URL=https://relay.example" in text
+    import os
+
+    assert "DEVICE_TOKEN" not in os.environ and "CLOUD_RELAY_URL" not in os.environ
+
+
+def _client(status: int) -> httpx.AsyncClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"ok": status == 200, "data": {}})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.parametrize(
+    ("frame", "status", "expected"),
+    [
+        ({"id": "1", "method": "POST", "path": "/api/kiro/auth/factory-reset", "body": '{"confirm":"RESET"}'}, 200, True),
+        ({"id": "2", "method": "POST", "path": "/api/kiro/auth/factory-reset"}, 502, False),
+        ({"id": "3", "method": "GET", "path": "/api/kiro/auth/factory-reset"}, 200, False),
+        ({"id": "4", "method": "POST", "path": "/api/kiro/auth/logout"}, 200, False),
+    ],
+)
+def test_only_a_successful_factory_reset_unpairs(frame: dict[str, Any], status: int, expected: bool) -> None:
+    agent = _agent()
+    calls: list[bool] = []
+    sent: list[dict[str, Any]] = []
+
+    async def send(reply: dict[str, Any]) -> None:
+        sent.append(reply)
+
+    async def go() -> None:
+        async with _client(status) as client:
+            await agent._serve_frame(frame, client, "http://127.0.0.1:8000", "op", send, lambda: calls.append(True))
+
+    asyncio.run(go())
+    assert sent and sent[0]["status"] == status  # the reply always goes back first
+    assert bool(calls) is expected
+
+
+class _Rejected(Exception):
+    pass
+
+
+def test_repeated_401_resets_the_board_and_returns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    attempts: list[int] = []
+
+    class FakeResponse:
+        status_code = 401
+
+    def fake_connect(*_args: Any, **_kwargs: Any) -> Any:
+        attempts.append(1)
+        raise agent.InvalidStatus(FakeResponse())
+
+    reset_calls: list[str] = []
+
+    async def fake_reset(_client: Any, _url: str, token: str | None) -> bool:
+        reset_calls.append(token or "")
+        return True
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(agent.websockets, "connect", fake_connect)
+    monkeypatch.setattr(agent, "reset_local_kiro", fake_reset)
+    monkeypatch.setattr(agent.asyncio, "sleep", no_sleep)
+
+    asyncio.run(
+        agent.run_agent_loop(
+            relay_url="wss://relay.example/v1/agent/connect",
+            device_token="secret-token",
+            operator_token="op",
+            env_file=env,
+        )
+    )
+    assert len(attempts) == agent.REJECTIONS_BEFORE_RESET
+    assert reset_calls == ["op"]
+    assert "DEVICE_TOKEN" not in env.read_text()
+
+
+def test_other_refusals_never_reset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    attempts: list[int] = []
+
+    class FakeResponse:
+        status_code = 503
+
+    def fake_connect(*_args: Any, **_kwargs: Any) -> Any:
+        attempts.append(1)
+        if len(attempts) > 6:
+            raise asyncio.CancelledError
+        raise agent.InvalidStatus(FakeResponse())
+
+    async def fake_reset(*_args: Any) -> bool:
+        raise AssertionError("must not reset on a 503")
+
+    async def no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(agent.websockets, "connect", fake_connect)
+    monkeypatch.setattr(agent, "reset_local_kiro", fake_reset)
+    monkeypatch.setattr(agent.asyncio, "sleep", no_sleep)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(
+            agent.run_agent_loop(relay_url="wss://relay.example/v1/agent/connect", device_token="t", env_file=env)
+        )
+    assert "DEVICE_TOKEN=secret-token" in env.read_text()
+
+
+def test_reset_request_goes_to_loopback_with_the_operator_token() -> None:
+    agent = _agent()
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    async def go() -> bool:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await agent.reset_local_kiro(client, "http://127.0.0.1:8000", "op")
+
+    assert asyncio.run(go()) is True
+    assert str(seen[0].url) == "http://127.0.0.1:8000/api/kiro/auth/factory-reset"
+    assert seen[0].headers["authorization"] == "Bearer op"
+    assert json.loads(seen[0].content) == {"confirm": "RESET"}

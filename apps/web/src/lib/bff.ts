@@ -93,6 +93,57 @@ function resolveAuthOrigin(): URL {
   return parsed;
 }
 
+export type BoardReset =
+  | { state: "reset"; apiKeyConfigured: boolean }
+  | { state: "offline" }
+  | { state: "not_found" }
+  | { state: "failed"; message: string };
+
+const RESET_TIMEOUT_MS = 45_000;
+
+/**
+ * Ask a board, through the relay, to sign out of Kiro and forget its pairing. The relay checks
+ * that the signed-in account may use the board. This path is not exposed through the generic proxy.
+ */
+export async function resetBoard(boardId: string, sessionToken: string): Promise<BoardReset> {
+  const token = process.env.KIRODESK_OPERATOR_TOKEN?.trim() || "";
+  if (!token) return { state: "failed", message: "Server-side operator token is not configured." };
+  let url: URL;
+  try {
+    url = new URL(`/v1/devices/${boardId}/proxy/api/kiro/auth/factory-reset`, resolveAuthOrigin().origin);
+  } catch {
+    return { state: "failed", message: "Configured upstream API URL is invalid." };
+  }
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-kd-session": sessionToken,
+        "content-type": "application/json",
+        "x-request-id": crypto.randomUUID().replace(/-/g, ""),
+      },
+      body: JSON.stringify({ confirm: "RESET" }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(RESET_TIMEOUT_MS),
+    });
+  } catch {
+    return { state: "failed", message: "KiroDesk could not reach the board. Try again." };
+  }
+  const json = (await res.json().catch(() => null)) as
+    | { ok?: boolean; data?: { api_key_configured?: boolean }; error?: { code?: string; message?: string } }
+    | null;
+  if (res.status === 200 && json?.ok) return { state: "reset", apiKeyConfigured: Boolean(json.data?.api_key_configured) };
+  if (res.status === 404 && json?.error?.code === "DEVICE_NOT_FOUND") return { state: "not_found" };
+  if (json?.error?.code === "DEVICE_OFFLINE") return { state: "offline" };
+  if (res.status === 404) {
+    return { state: "failed", message: "This board runs an older KiroDesk version that cannot reset itself. Update it, then remove it." };
+  }
+  if (res.status === 504) return { state: "failed", message: "The board did not answer in time. Try again." };
+  return { state: "failed", message: json?.error?.message ?? "The board could not be reset. Nothing was removed." };
+}
+
 export function resolveUpstreamPath(segments: string[]): string | null {
   if (!segments.length) {
     return null;

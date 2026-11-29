@@ -3,6 +3,8 @@
 import type { ApiEnvelope } from "@kiro-desk/shared";
 import { FormEvent, useRef, useState } from "react";
 
+import { removeBoardCompletely } from "./removeBoard";
+
 export interface Board {
   id: string;
   name: string;
@@ -187,11 +189,7 @@ export function BoardsPanel({
   }
 
   async function removeBoard(board: Board) {
-    if (!window.confirm(`Remove board “${board.name}”? Its agent will be disconnected.`)) return;
-    const res = await fetch(`/api/boards/${board.id}`, { method: "DELETE", headers: HEADERS });
-    const json = (await res.json().catch(() => null)) as ApiEnvelope<unknown> | null;
-    if (!json?.ok) window.alert(json?.error?.message ?? "Could not remove the board.");
-    onChanged();
+    if (await removeBoardCompletely(board)) onChanged();
   }
 
   async function copy(text: string, label: string) {
@@ -253,7 +251,7 @@ export function BoardsPanel({
                       New code
                     </button>
                     <button type="button" className="btn btn--subtle" onClick={() => void removeBoard(board)}>
-                      Remove
+                      Remove completely
                     </button>
                   </div>
                 )}

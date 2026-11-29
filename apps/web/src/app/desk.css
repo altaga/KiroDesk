@@ -1145,3 +1145,7 @@ kbd {
 .kd-kiro--panel .kd-wz-code { gap: 4px; }
 .kd-kiro--panel .kd-wz-char { inline-size: 26px; block-size: 34px; font-size: 16px; }
 .kd-kiro--panel .kd-wz-success { padding: 10px 12px; }
+
+/* Destructive action (remove a board completely). */
+.kd-btn--danger { border-color: var(--border-crimson); background: var(--accent-crimson-soft); color: var(--ink-primary); }
+.kd-btn--danger:hover { border-color: var(--accent-crimson, var(--border-crimson)); }

@@ -20,6 +20,7 @@ from urllib.parse import urlparse
 
 import httpx
 import websockets
+from websockets.exceptions import InvalidStatus
 
 logger = logging.getLogger("kirodesk.board_agent")
 
@@ -197,18 +198,69 @@ async def stream_proxy_frame(
         await send({"id": request_id, "end": True, "error": "LOCAL_API_STREAM_FAILED"})
 
 
+FACTORY_RESET_PATH = "/api/kiro/auth/factory-reset"
+# KiroDesk answers 401 only when it no longer knows this board's token: the board was removed
+# (or re-paired elsewhere). A few in a row, never one, before the board resets itself.
+REJECTIONS_BEFORE_RESET = 3
+
+
+def is_factory_reset(frame: dict[str, Any]) -> bool:
+    return str(frame.get("method") or "").upper() == "POST" and str(frame.get("path") or "").split("?")[0] == FACTORY_RESET_PATH
+
+
+def remove_env_values(path: Path, keys: set[str]) -> None:
+    """Drop KEY=VALUE lines from an env file, keeping the others and mode 0600."""
+    if not path.exists():
+        return
+    kept = [line for line in path.read_text(encoding="utf-8").splitlines() if line.split("=", 1)[0].strip() not in keys]
+    path.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    try:
+        path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    except OSError:
+        pass
+
+
+PAIRING_KEYS = {"DEVICE_TOKEN", "CLOUD_RELAY_URL"}
+
+
+def unpair(env_file: Path | None) -> None:
+    """Forget this board's KiroDesk credentials so the agent returns to setup mode."""
+    if env_file is not None:
+        remove_env_values(env_file, PAIRING_KEYS)
+    for key in PAIRING_KEYS:
+        os.environ.pop(key, None)
+    logger.info("Board unpaired: KiroDesk credentials removed, returning to setup mode")
+
+
+async def reset_local_kiro(client: httpx.AsyncClient, local_api_url: str, operator_token: str | None) -> bool:
+    """Ask the local edge API to sign out of Kiro and delete per-account Kiro data."""
+    headers = {"content-type": "application/json"}
+    if operator_token:
+        headers["authorization"] = f"Bearer {operator_token}"
+    try:
+        resp = await client.post(f"{validate_local_api_url(local_api_url)}{FACTORY_RESET_PATH}", headers=headers, content=b'{"confirm":"RESET"}')
+    except httpx.HTTPError:
+        return False
+    return resp.status_code == 200
+
+
 async def _serve_frame(
     frame: dict[str, Any],
     client: httpx.AsyncClient,
     local_api_url: str,
     operator_token: str | None,
     send: Any,
+    on_reset: Any = None,
 ) -> None:
     try:
         if wants_stream(frame):
             await stream_proxy_frame(frame, client, local_api_url, operator_token, send)
         else:
-            await send(await handle_proxy_frame(frame, client, local_api_url, operator_token))
+            reply = await handle_proxy_frame(frame, client, local_api_url, operator_token)
+            await send(reply)
+            # The owner removed this board and the edge API reset Kiro: now forget the pairing.
+            if on_reset is not None and reply.get("status") == 200 and is_factory_reset(frame):
+                on_reset()
     except asyncio.CancelledError:
         raise
     except Exception:  # never let one request take the connection down
@@ -221,8 +273,12 @@ async def run_agent_loop(
     device_token: str,
     local_api_url: str = "http://127.0.0.1:8000",
     operator_token: str | None = None,
+    env_file: Path | None = None,
 ) -> None:
-    """Maintain a persistent outbound WebSocket connection to KiroDesk Cloud."""
+    """Maintain a persistent outbound WebSocket connection to KiroDesk Cloud.
+
+    Returns only when the board was removed from KiroDesk and has been reset and unpaired.
+    """
     validated_local = validate_local_api_url(local_api_url)
     parsed_relay = urlparse(relay_url)
     if parsed_relay.scheme not in {"ws", "wss"}:
@@ -231,8 +287,10 @@ async def run_agent_loop(
         raise ValueError("DEVICE_TOKEN must not be empty.")
 
     backoff = 1.0
+    rejected = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, read=None)) as client:
         while True:
+            reset_done = False
             try:
                 async with websockets.connect(
                     relay_url,
@@ -242,12 +300,19 @@ async def run_agent_loop(
                 ) as ws:
                     logger.info("Connected to cloud relay at %s", relay_url)
                     backoff = 1.0
+                    rejected = 0
                     send_lock = asyncio.Lock()
                     tasks: set[asyncio.Task[None]] = set()
 
                     async def send(reply: dict[str, Any], _ws: Any = ws, _lock: asyncio.Lock = send_lock) -> None:
                         async with _lock:
                             await _ws.send(json.dumps(reply))
+
+                    def on_reset(_ws: Any = ws) -> None:
+                        nonlocal reset_done
+                        reset_done = True
+                        # Give the reply a moment to reach KiroDesk, then hang up.
+                        asyncio.get_running_loop().call_later(1.0, lambda: asyncio.ensure_future(_ws.close()))
 
                     try:
                         async for raw_msg in ws:
@@ -261,15 +326,30 @@ async def run_agent_loop(
                                 continue
                             # Serve every request concurrently so a long run never blocks status polls.
                             task = asyncio.create_task(
-                                _serve_frame(frame, client, validated_local, operator_token, send)
+                                _serve_frame(frame, client, validated_local, operator_token, send, on_reset)
                             )
                             tasks.add(task)
                             task.add_done_callback(tasks.discard)
                     finally:
                         for task in tasks:
                             task.cancel()
+                if reset_done:
+                    unpair(env_file)
+                    return
             except asyncio.CancelledError:
                 raise
+            except InvalidStatus as exc:
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                rejected = rejected + 1 if status == 401 else 0
+                if rejected >= REJECTIONS_BEFORE_RESET:
+                    logger.warning("KiroDesk no longer accepts this board's token: resetting the board")
+                    if not await reset_local_kiro(client, validated_local, operator_token):
+                        logger.warning("Kiro sign-out failed; unpairing anyway so the board can be added again")
+                    unpair(env_file)
+                    return
+                logger.warning("Relay refused the connection (HTTP %s); retrying in %.1fs", status, backoff)
+                await asyncio.sleep(backoff)
+                backoff = min(30.0, backoff * 2)
             except Exception as exc:
                 logger.warning("Relay connection closed (%s); retrying in %.1fs", type(exc).__name__, backoff)
                 await asyncio.sleep(backoff)
@@ -665,21 +745,24 @@ def main() -> None:
     if "--pair" in sys.argv[1:]:
         sys.exit(pair_main(sys.argv[1:]))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    relay_url = os.environ.get("CLOUD_RELAY_URL", "").strip()
-    device_token = os.environ.get("DEVICE_TOKEN", "").strip()
-    if not relay_url or not device_token:
-        env_file = Path(os.environ.get("DESK_ENV_FILE", "/etc/kiro-desk/agent.env"))
-        relay_url, device_token = setup_and_wait(env_file)
+    env_file = Path(os.environ.get("DESK_ENV_FILE", "/etc/kiro-desk/agent.env"))
     local_api_url = os.environ.get("LOCAL_API_URL", "http://127.0.0.1:8000")
     operator_token = os.environ.get("KIRODESK_OPERATOR_TOKEN") or None
-    asyncio.run(
-        run_agent_loop(
-            relay_url=relay_url,
-            device_token=device_token,
-            local_api_url=local_api_url,
-            operator_token=operator_token,
+    while True:
+        relay_url = os.environ.get("CLOUD_RELAY_URL", "").strip()
+        device_token = os.environ.get("DEVICE_TOKEN", "").strip()
+        if not relay_url or not device_token:
+            relay_url, device_token = setup_and_wait(env_file)
+        # Returns only after the board was removed and reset; then wait for setup again.
+        asyncio.run(
+            run_agent_loop(
+                relay_url=relay_url,
+                device_token=device_token,
+                local_api_url=local_api_url,
+                operator_token=operator_token,
+                env_file=env_file,
+            )
         )
-    )
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ import shutil
 import tempfile
 import time
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -405,6 +406,67 @@ async def kiro_auth_logout(
     await _run([*cli_argv(settings), "logout"], WHOAMI_TIMEOUT_SECONDS)
     get_usage_reader().clear()
     return _ok(request, {"account": await whoami(settings)})
+
+
+def kiro_identities_dir() -> Path:
+    """Where kiro-cli keeps per-account data (memories, settings), one folder per account."""
+    return Path.home() / ".kiro" / "identities"
+
+
+def _remove_identities() -> int:
+    target = kiro_identities_dir()
+    if target.is_symlink():
+        target.unlink()  # never follow a link out of the home folder
+        return 1
+    if not target.is_dir():
+        return 0
+    count = sum(1 for _ in target.iterdir())
+    shutil.rmtree(target)
+    return count
+
+
+class FactoryResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: Literal["RESET"]
+
+
+@router.post("/factory-reset")
+async def kiro_factory_reset(
+    request: Request,
+    body: FactoryResetRequest,
+    settings: Settings = Depends(get_settings),
+    manager: KiroLoginManager = Depends(get_login_manager),
+) -> dict[str, Any]:
+    """Sign the board out of every Kiro account and delete per-account Kiro data.
+
+    Called when an owner removes the board from KiroDesk. The board agent unpairs itself and
+    returns to setup mode once this succeeds. Fails closed: if the board is still signed in to
+    Kiro afterwards, nothing is deleted and the board is not removed.
+    """
+    if is_test_environment() and not manager.allow_in_tests:
+        raise KiroEngineError(
+            code="KIRO_TEST_LOCK", message="Factory reset is blocked during automated tests.", status_code=403
+        )
+    await manager.cancel()
+    try:
+        await _run([*cli_argv(settings), "logout"], WHOAMI_TIMEOUT_SECONDS)
+        still_signed_in = (await whoami(settings))["signed_in"]
+    except KiroEngineError as exc:
+        if exc.code != "KIRO_BINARY_NOT_FOUND":
+            raise
+        still_signed_in = False  # no kiro-cli, so no Kiro sign-in on this board
+    if still_signed_in:
+        raise KiroEngineError(
+            code="KIRO_RESET_FAILED",
+            message="The board is still signed in to Kiro, so it was not reset. Try again.",
+            status_code=502,
+            retryable=True,
+        )
+    removed = _remove_identities()
+    get_usage_reader().clear()
+    api_key = settings.kiro_api_key.get_secret_value().strip() if settings.kiro_api_key else ""
+    return _ok(request, {"kiro_signed_out": True, "identities_removed": removed, "api_key_configured": bool(api_key)})
 
 
 @router.get("/usage")

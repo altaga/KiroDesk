@@ -220,3 +220,65 @@ async def test_whoami_reports_the_organisation_and_drops_odd_values(monkeypatch:
     assert first["start_url"] == "https://d-123.awsapps.com/start" and first["region"] == "us-east-1"
     second = await whoami(SETTINGS)
     assert second["start_url"] is None and second["region"] is None
+
+
+def _reset_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, signed_in: bool, mode: str = "approve") -> tuple[TestClient, Path]:
+    settings = Settings(_env_file=None, kirodesk_operator_token="op-token-for-tests-only-0123456789", kiro_workspace_root=tmp_path)
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: settings
+    manager = _manager()
+    app.dependency_overrides[get_login_manager] = lambda: manager
+    _fake_cli(tmp_path, monkeypatch, mode, signed_in=signed_in)
+    identities = tmp_path / "home" / ".kiro" / "identities"
+    (identities / "acct-a" / "memories").mkdir(parents=True)
+    (identities / "acct-b").mkdir()
+    monkeypatch.setattr(kiro_login, "kiro_identities_dir", lambda: identities)
+    return TestClient(app), identities
+
+
+HEADERS = {"Authorization": "Bearer op-token-for-tests-only-0123456789"}
+
+
+def test_factory_reset_signs_out_and_deletes_account_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, identities = _reset_client(tmp_path, monkeypatch, signed_in=True)
+    assert client.get("/api/kiro/auth", headers=HEADERS).json()["data"]["account"]["signed_in"] is True
+
+    res = client.post("/api/kiro/auth/factory-reset", json={"confirm": "RESET"}, headers=HEADERS)
+    assert res.status_code == 200, res.text
+    data = res.json()["data"]
+    assert data["kiro_signed_out"] is True and data["identities_removed"] == 2 and data["api_key_configured"] is False
+    assert not identities.exists()
+    assert client.get("/api/kiro/auth", headers=HEADERS).json()["data"]["account"]["signed_in"] is False
+
+
+def test_factory_reset_needs_auth_and_explicit_confirmation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, identities = _reset_client(tmp_path, monkeypatch, signed_in=True)
+    assert client.post("/api/kiro/auth/factory-reset", json={"confirm": "RESET"}).status_code == 401
+    for body in ({}, {"confirm": "yes"}, {"confirm": "RESET", "extra": 1}):
+        assert client.post("/api/kiro/auth/factory-reset", json=body, headers=HEADERS).status_code == 422, body
+    assert identities.exists()  # nothing was deleted
+
+
+def test_factory_reset_fails_closed_when_still_signed_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, identities = _reset_client(tmp_path, monkeypatch, signed_in=True)
+
+    async def stuck_logout(argv: list[str], timeout: float, cwd: str | None = None) -> tuple[int, str]:
+        return 0, '{"accountType": "BuilderId", "email": "dev@example.com"}'
+
+    monkeypatch.setattr(kiro_login, "_run", stuck_logout)
+    res = client.post("/api/kiro/auth/factory-reset", json={"confirm": "RESET"}, headers=HEADERS)
+    assert res.status_code == 502 and res.json()["error"]["code"] == "KIRO_RESET_FAILED"
+    assert identities.exists()
+
+
+def test_factory_reset_does_not_follow_a_symlink(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    outside = tmp_path / "outside"
+    (outside / "keep").mkdir(parents=True)
+    link = tmp_path / "identities-link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are not available here")
+    monkeypatch.setattr(kiro_login, "kiro_identities_dir", lambda: link)
+    assert kiro_login._remove_identities() == 1
+    assert not link.exists() and (outside / "keep").exists()
