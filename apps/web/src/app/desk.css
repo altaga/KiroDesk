@@ -1124,3 +1124,24 @@ kbd {
 .kd-wz-empty ul { margin: 0; padding-inline-start: 20px; color: var(--ink-secondary); font-size: 13.5px; line-height: 1.6; }
 .kd-wz-actions .kd-link-btn { align-self: center; text-align: start; }
 
+
+/* Board Kiro account: shared by the wizard step and the Details card. */
+.kd-kiro { display: flex; flex-direction: column; gap: 12px; }
+.kd-kiro-form { display: flex; flex-direction: column; gap: 12px; }
+.kd-kiro-legend { padding: 0; margin-block-end: 8px; font-size: 13px; font-weight: 600; color: var(--ink-primary); grid-column: 1 / -1; }
+.kd-kiro-plan { margin: 0; font-size: 13px; color: var(--ink-secondary); }
+.kd-kiro-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--accent-amber);
+  border-radius: var(--radius-inner);
+  background: var(--accent-amber-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.kd-kiro--panel .kd-wz-choices,
+.kd-kiro--panel .kd-wz-pair-fields { grid-template-columns: 1fr; }
+.kd-kiro--panel .kd-wz-actions { margin-block-start: 0; flex-wrap: wrap; }
+.kd-kiro--panel .kd-wz-code { gap: 4px; }
+.kd-kiro--panel .kd-wz-char { inline-size: 26px; block-size: 34px; font-size: 16px; }
+.kd-kiro--panel .kd-wz-success { padding: 10px 12px; }

@@ -37,6 +37,10 @@ WHOAMI_TIMEOUT_SECONDS = 8
 _CODE_RE = re.compile(r"Code:\s*([A-Z0-9]{4}-[A-Z0-9]{4})")
 _URL_RE = re.compile(r"Open this URL:\s*(https://[^\s\x1b]+)")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+START_URL_PATTERN = r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/#-]*)?$"
+REGION_PATTERN = r"^[a-z]{2}(-[a-z]+)+-\d$"
+_START_URL_RE = re.compile(START_URL_PATTERN[1:-1])
+_REGION_RE = re.compile(REGION_PATTERN[1:-1])
 
 LoginState = Literal["idle", "pending", "succeeded", "failed", "expired", "cancelled"]
 
@@ -82,12 +86,18 @@ async def whoami(settings: Settings) -> dict[str, Any]:
     except (ValueError, IndexError):
         data = None
     if not isinstance(data, dict) or not data.get("email"):
-        return {"signed_in": False, "email": None, "provider": None, "account_type": None}
+        return {"signed_in": False, "email": None, "provider": None, "account_type": None, "start_url": None, "region": None}
+    # The organisation's start URL and region are not secrets; the cockpit shows them and reuses
+    # them when the owner changes account. Anything that does not look like one is dropped.
+    start_url = str(data.get("startUrl") or "")
+    region = str(data.get("region") or "")
     return {
         "signed_in": True,
         "email": str(data.get("email"))[:254],
         "provider": str(data.get("provider") or "")[:40] or None,
         "account_type": str(data.get("accountType") or "")[:40] or None,
+        "start_url": start_url if _START_URL_RE.fullmatch(start_url) else None,
+        "region": region if _REGION_RE.fullmatch(region) else None,
     }
 
 
@@ -333,8 +343,8 @@ class KiroLoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     method: Literal["builder_id", "identity_center"] = "builder_id"
-    start_url: str | None = Field(default=None, max_length=200, pattern=r"^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~/#-]*)?$")
-    region: str | None = Field(default=None, max_length=24, pattern=r"^[a-z]{2}(-[a-z]+)+-\d$")
+    start_url: str | None = Field(default=None, max_length=200, pattern=START_URL_PATTERN)
+    region: str | None = Field(default=None, max_length=24, pattern=REGION_PATTERN)
     replace: bool = False
 
 

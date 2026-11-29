@@ -15,6 +15,8 @@ import { CloseIcon } from "@/components/Icons";
 
 import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
 
+import { KiroConnect } from "../boards/KiroConnect";
+
 import type { KiroBalance, UsageInfo } from "./types";
 
 export type InspectorTab = "chat" | "board" | "approvals" | "guide";
@@ -53,6 +55,12 @@ interface Props {
   usage: UsageInfo | null;
   /** The board's Kiro plan balance; null for members or while it loads. */
   kiroBalance: KiroBalance | null;
+  /** The selected board, for its Kiro account card (owners only). */
+  boardId: string | null;
+  boardName: string;
+  isOwner: boolean;
+  /** The board's Kiro account changed from the card. */
+  onKiroChanged: () => void;
   chatCredits: number;
   creditsSaved: number;
   status: KiroStatusData | null;
@@ -177,11 +185,16 @@ const BALANCE_UNAVAILABLE: Record<NonNullable<KiroBalance["reason"]>, string> = 
   unreadable: "This kiro-cli version reports usage in a format KiroDesk does not read yet.",
 };
 
-function KiroPlanCard({ balance }: { balance: KiroBalance }) {
+function KiroPlanCard({ balance, onChangeAccount }: { balance: KiroBalance; onChangeAccount: () => void }) {
   const manage = (
-    <a className="kd-link-btn" href={balance.manage_url} target="_blank" rel="noopener noreferrer">
-      Manage plan on kiro.dev
-    </a>
+    <div className="kd-wz-inline">
+      <button type="button" className="kd-link-btn" onClick={onChangeAccount}>
+        {balance.reason === "signed_out" ? "Connect Kiro" : "Change Kiro account"}
+      </button>
+      <a className="kd-link-btn" href={balance.manage_url} target="_blank" rel="noopener noreferrer">
+        Manage plan on kiro.dev
+      </a>
+    </div>
   );
   if (!balance.available || balance.limit == null || balance.remaining == null) {
     return (
@@ -275,7 +288,7 @@ export function Inspector(p: Props) {
       <div className="kd-inspector-body" role="tabpanel">
         {p.tab === "chat" && (
           <>
-            {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} />}
+            {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} onChangeAccount={() => p.onTab("board")} />}
             <Card title="Usage" aside={limit ? `${money(used)} of ${limit} cr` : `${money(used)} cr this month`}>
               {limit ? (
                 <div className="kd-meter" role="img" aria-label={`${pct.toFixed(0)}% of the monthly allowance used`}>
@@ -303,6 +316,11 @@ export function Inspector(p: Props) {
 
         {p.tab === "board" && (
           <>
+            {p.isOwner && p.boardId && (
+              <Card title="Kiro account">
+                <KiroConnect key={p.boardId} boardId={p.boardId} boardName={p.boardName} variant="panel" onChanged={p.onKiroChanged} />
+              </Card>
+            )}
             <Card title="Node" aside={p.metrics?.hostname}>
               {!p.metrics ? (
                 <div className="kd-skeletons" aria-hidden="true">

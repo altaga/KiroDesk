@@ -1294,6 +1294,10 @@ ${body}` : body;
           onClose={() => setInspectorOpen(false)}
           usage={usage}
           kiroBalance={kiroBalance}
+          boardId={boardId}
+          boardName={boardName}
+          isOwner={isOwner}
+          onKiroChanged={() => void loadKiroBalance(true)}
           chatCredits={creditsUsedTotal}
           creditsSaved={creditsSavedTotal}
           status={status}

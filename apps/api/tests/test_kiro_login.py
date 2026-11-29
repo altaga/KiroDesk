@@ -97,7 +97,14 @@ async def test_device_flow_returns_code_and_link_then_succeeds(tmp_path: Path, m
     await _wait_for(manager, "succeeded")
     assert manager.snapshot()["code"] is None  # nothing to show once done
     account = await whoami(SETTINGS)
-    assert account == {"signed_in": True, "email": "dev@example.com", "provider": "BuilderId", "account_type": "BuilderId"}
+    assert account == {
+        "signed_in": True,
+        "email": "dev@example.com",
+        "provider": "BuilderId",
+        "account_type": "BuilderId",
+        "start_url": None,
+        "region": None,
+    }
 
 
 @pytest.mark.asyncio
@@ -191,3 +198,25 @@ def test_routes_require_auth_and_validate_input(tmp_path: Path, monkeypatch: pyt
         {"method": "builder_id", "extra": True},
     ):
         assert client.post("/api/kiro/auth/login", json=body, headers=headers).status_code == 422, body
+
+
+@pytest.mark.asyncio
+async def test_whoami_reports_the_organisation_and_drops_odd_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    replies = iter(
+        [
+            {"accountType": "IamIdentityCenter", "email": "dev@corp.example", "startUrl": "https://d-123.awsapps.com/start", "region": "us-east-1"},
+            {"accountType": "IamIdentityCenter", "email": "dev@corp.example", "startUrl": "javascript:alert(1)", "region": "us east"},
+        ]
+    )
+
+    async def fake_run(argv: list[str], timeout: float, cwd: str | None = None) -> tuple[int, str]:
+        return 0, json.dumps(next(replies))
+
+    monkeypatch.setattr(kiro_login, "cli_argv", lambda _settings: ["kiro-cli"])
+    monkeypatch.setattr(kiro_login, "_run", fake_run)
+    first = await whoami(SETTINGS)
+    assert first["start_url"] == "https://d-123.awsapps.com/start" and first["region"] == "us-east-1"
+    second = await whoami(SETTINGS)
+    assert second["start_url"] is None and second["region"] is None

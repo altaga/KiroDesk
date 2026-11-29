@@ -1,9 +1,11 @@
 "use client";
 
-import type { ApiEnvelope } from "@kiro-desk/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BrandMark } from "@/components/BrandMark";
+
+import { accountKind, KiroConnect, type KiroAccount } from "./KiroConnect";
+import { call, CodeBoxes, CopyButton, ErrorLine, mmss, useCountdown } from "./parts";
 
 import { boardHost, findLocalBoards, nameBoard, needsLocalNetworkPermission, probeBoard, type FoundBoard, type SetupStatus } from "./localBoard";
 
@@ -19,21 +21,6 @@ import { boardHost, findLocalBoards, nameBoard, needsLocalNetworkPermission, pro
 
 type Mode = "usb" | "manual";
 type Step = "discover" | "name" | "confirm" | "pair" | "kiro" | "done";
-
-interface KiroAccount {
-  signed_in: boolean;
-  email: string | null;
-  provider: string | null;
-  account_type: string | null;
-}
-
-interface KiroLogin {
-  state: "idle" | "pending" | "succeeded" | "failed" | "expired" | "cancelled";
-  code: string | null;
-  verification_url: string | null;
-  expires_in: number | null;
-  error: string | null;
-}
 
 /** An unpaired board that announced itself to KiroDesk from the owner's network. */
 interface NearbyBoard {
@@ -69,82 +56,6 @@ const MANUAL_STEPS: Array<{ id: Step; label: string; detail: string }> = [
   { id: "done", label: "Ready", detail: "Start a chat on the board." },
 ];
 
-const COCKPIT = { "Content-Type": "application/json", "X-Requested-With": "KiroDesk-Cockpit" };
-
-async function call<T>(url: string, init: RequestInit = {}): Promise<ApiEnvelope<T> | null> {
-  try {
-    const res = await fetch(url, { ...init, headers: { ...COCKPIT, ...(init.headers ?? {}) }, cache: "no-store" });
-    return (await res.json().catch(() => null)) as ApiEnvelope<T> | null;
-  } catch {
-    return null;
-  }
-}
-
-function boardCall<T>(boardId: string, path: string, init: RequestInit = {}) {
-  return call<T>(`/api/desk/${path}`, { ...init, headers: { "X-KD-Board": boardId, ...(init.headers ?? {}) } });
-}
-
-function useCountdown(deadline: number | null): number | null {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!deadline) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [deadline]);
-  return deadline ? Math.max(0, Math.round((deadline - now) / 1000)) : null;
-}
-
-function mmss(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-function CodeBoxes({ code, label }: { code: string; label: string }) {
-  return (
-    <div className="kd-wz-code" role="img" aria-label={`${label}: ${code.split("").join(" ")}`}>
-      {code.split("").map((char, index) =>
-        char === "-" ? (
-          <span key={index} className="kd-wz-dash" aria-hidden="true">
-            –
-          </span>
-        ) : (
-          <span key={index} className="kd-wz-char" aria-hidden="true">
-            {char}
-          </span>
-        ),
-      )}
-    </div>
-  );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className="kd-btn"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          setDone(true);
-          window.setTimeout(() => setDone(false), 1500);
-        } catch {
-          setDone(false);
-        }
-      }}
-    >
-      {done ? "Copied" : label}
-    </button>
-  );
-}
-
-function ErrorLine({ error }: { error: string | null }) {
-  return error ? (
-    <p className="kd-wz-error" role="alert">
-      {error}
-    </p>
-  ) : null;
-}
-
 export function BoardWizard({
   cloudUrl,
   onClose,
@@ -170,13 +81,6 @@ export function BoardWizard({
   const [envFile, setEnvFile] = useState("/etc/kiro-desk/agent.env");
   const [online, setOnline] = useState(false);
   const [account, setAccount] = useState<KiroAccount | null>(null);
-  const [login, setLogin] = useState<KiroLogin | null>(null);
-  const [loginDeadline, setLoginDeadline] = useState<number | null>(null);
-  const [method, setMethod] = useState<"builder_id" | "identity_center">("builder_id");
-  const [startUrl, setStartUrl] = useState("");
-  const [region, setRegion] = useState("us-east-1");
-  const [replacing, setReplacing] = useState(false);
-  const [kiroUnsupported, setKiroUnsupported] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -187,7 +91,6 @@ export function BoardWizard({
   // The USB board behind the choice, when the browser can reach it directly.
   const selected = candidate?.usb ?? null;
   const codeLeft = useCountdown(codeDeadline);
-  const loginLeft = useCountdown(loginDeadline);
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -353,80 +256,13 @@ export function BoardWizard({
   }
 
   // ---------- Connect Kiro ----------
-  const loadKiro = useCallback(async () => {
-    if (!board) return;
-    const res = await boardCall<{ account: KiroAccount; login: KiroLogin }>(board.id, "kiro/auth", { method: "GET" });
-    if (!res?.ok || !res.data) {
-      setKiroUnsupported(true);
-      setError(res?.error?.message ?? "The board did not answer. You can connect Kiro later from the board's details.");
-      return;
-    }
-    setKiroUnsupported(false);
-    setError(null);
-    setAccount(res.data.account);
-    const pending = res.data.login.state === "pending" ? res.data.login : null;
-    setLogin(pending);
-    setLoginDeadline(pending ? Date.now() + (pending.expires_in ?? 600) * 1000 : null);
-  }, [board]);
-
-  useEffect(() => {
-    if (step === "kiro") void loadKiro();
-  }, [step, loadKiro]);
-
-  useEffect(() => {
-    if (step !== "kiro" || !board || login?.state !== "pending") return;
-    const timer = window.setInterval(async () => {
-      const res = await boardCall<{ account: KiroAccount; login: KiroLogin }>(board.id, "kiro/auth", { method: "GET" });
-      if (!res?.ok || !res.data) return;
-      const next = res.data.login;
-      if (next.state === "pending") return;
-      setLogin(next);
-      setAccount(res.data.account);
-      if (next.state === "succeeded") {
-        setReplacing(false);
-        setError(null);
-      } else {
-        setError(next.error ?? "The sign-in did not complete. Start again.");
-      }
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [step, board, login?.state]);
-
-  async function startKiro(e: React.FormEvent) {
-    e.preventDefault();
-    if (!board || busy) return;
-    setBusy(true);
-    setError(null);
-    const body =
-      method === "builder_id"
-        ? { method, replace: replacing }
-        : { method, start_url: startUrl.trim(), region: region.trim(), replace: replacing };
-    const res = await boardCall<{ login: KiroLogin }>(board.id, "kiro/auth/login", { method: "POST", body: JSON.stringify(body) });
-    setBusy(false);
-    if (!res?.ok || !res.data) {
-      setError(res?.error?.message ?? "Could not start the Kiro sign-in.");
-      return;
-    }
-    setLogin(res.data.login);
-    setLoginDeadline(Date.now() + (res.data.login.expires_in ?? 600) * 1000);
-  }
-
-  async function cancelKiro() {
-    if (!board) return;
-    await boardCall(board.id, "kiro/auth/login/cancel", { method: "POST", body: "{}" });
-    setLogin(null);
-    setLoginDeadline(null);
-  }
-
   const command = [
     "cd <KiroDesk folder on the board>",
     `.venv/bin/python apps/board-agent/desk_agent.py --pair ${code ?? "KD-XXXX-XXXX"} --cloud-url ${cloudUrl ?? "<control-plane-url>"} --name "${board?.name ?? name}" --env-file ${envFile}`,
     "sudo systemctl restart kirodesk-agent",
   ].join("\n");
 
-  const loginUrl = login?.verification_url && /^https:\/\//.test(login.verification_url) ? login.verification_url : null;
-  const pendingKiro = login?.state === "pending" && Boolean(login.code);
-  const kiroConnected = Boolean(account?.signed_in) && !replacing;
+  const kiroConnected = Boolean(account?.signed_in);
   const stepLabel = `Step ${stepIndex + 1} of ${steps.length}`;
 
   return (
@@ -703,153 +539,17 @@ export function BoardWizard({
               </h1>
               <p className="kd-wz-sub">
                 {kiroConnected
-                  ? `Runs on ${board.name} use this Kiro account and its credits.`
+                  ? `Runs on ${board.name} use this Kiro account and its credits. Check the plan below before you continue.`
                   : `${board.name} runs Kiro with its own sign-in. Every run on it, by anyone you give access, uses that account's credits. The sign-in stays on the board.`}
               </p>
-
-              {!account && !kiroUnsupported && (
-                <p className="kd-wz-wait" aria-live="polite">
-                  <span className="kd-wz-pulse" aria-hidden="true" />
-                  Checking the board&apos;s Kiro account…
-                </p>
-              )}
-
-              {kiroConnected && account && (
-                <div className="kd-wz-success">
-                  <span className="kd-wz-success-icon" aria-hidden="true">
-                    ✓
-                  </span>
-                  <strong>{account.email}</strong>
-                  <span>{account.provider ?? account.account_type ?? "Kiro account"}</span>
-                </div>
-              )}
-
-              {account && !kiroConnected && !pendingKiro && (
-                <form onSubmit={(e) => void startKiro(e)} noValidate>
-                  <fieldset className="kd-wz-choices">
-                    <legend className="sr-only">How this Kiro account signs in</legend>
-                    <label className="kd-wz-choice" data-on={method === "builder_id"}>
-                      <input type="radio" name="kiro-method" checked={method === "builder_id"} onChange={() => setMethod("builder_id")} />
-                      <span>
-                        <strong>Builder ID</strong>
-                        <small>An AWS Builder ID account.</small>
-                      </span>
-                    </label>
-                    <label className="kd-wz-choice" data-on={method === "identity_center"}>
-                      <input
-                        type="radio"
-                        name="kiro-method"
-                        checked={method === "identity_center"}
-                        onChange={() => setMethod("identity_center")}
-                      />
-                      <span>
-                        <strong>IAM Identity Center</strong>
-                        <small>Your organisation&apos;s Kiro Pro sign-in.</small>
-                      </span>
-                    </label>
-                  </fieldset>
-                  {method === "identity_center" && (
-                    <div className="kd-wz-pair-fields">
-                      <label className="kd-wz-field">
-                        <span>Start URL</span>
-                        <input
-                          className="input mono"
-                          value={startUrl}
-                          placeholder="https://d-xxxxxxxxxx.awsapps.com/start"
-                          onChange={(e) => setStartUrl(e.target.value)}
-                          spellCheck={false}
-                        />
-                      </label>
-                      <label className="kd-wz-field">
-                        <span>Region</span>
-                        <input className="input mono" value={region} onChange={(e) => setRegion(e.target.value)} spellCheck={false} />
-                      </label>
-                    </div>
-                  )}
-                  <p className="kd-wz-fine">
-                    Kiro accounts that sign in with Google or GitHub cannot be connected from here. See “Signing in over SSH” in
-                    docs/EDGE_SETUP.md.
-                  </p>
-                  <ErrorLine error={error} />
-                  <div className="kd-wz-actions">
-                    <button type="button" className="kd-btn" onClick={() => setStep("done")}>
-                      Skip for now
-                    </button>
-                    <button
-                      type="submit"
-                      className="kd-btn kd-btn--primary"
-                      disabled={busy || (method === "identity_center" && (!startUrl.trim() || !region.trim()))}
-                    >
-                      {busy ? "Starting…" : "Connect Kiro"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {pendingKiro && login?.code && (
-                <>
-                  <CodeBoxes code={login.code} label="Kiro sign-in code" />
-                  <p className="kd-wz-meta" aria-live="polite">
-                    {loginLeft !== null && loginLeft > 0 ? `Approve within ${mmss(loginLeft)}` : "Waiting for approval"}
-                  </p>
-                  <ol className="kd-wz-howto">
-                    <li>Open the sign-in page.</li>
-                    <li>Check that it shows the same code, then sign in with the Kiro account the board should use.</li>
-                    <li>Approve. This page continues on its own.</li>
-                  </ol>
-                  <div className="kd-wz-inline">
-                    {loginUrl && (
-                      <a className="kd-btn kd-btn--primary" href={loginUrl} target="_blank" rel="noopener noreferrer">
-                        Open sign-in page
-                      </a>
-                    )}
-                    <CopyButton text={login.code} label="Copy code" />
-                  </div>
-                  <p className="kd-wz-wait" aria-live="polite">
-                    <span className="kd-wz-pulse" aria-hidden="true" />
-                    Waiting for you to approve the sign-in…
-                  </p>
-                  <div className="kd-wz-actions">
-                    <button type="button" className="kd-btn" onClick={() => void cancelKiro()}>
-                      Cancel sign-in
-                    </button>
-                    <span />
-                  </div>
-                </>
-              )}
-
-              {kiroUnsupported && (
-                <>
-                  <ErrorLine error={error} />
-                  <div className="kd-wz-actions">
-                    <button type="button" className="kd-btn" onClick={() => void loadKiro()}>
-                      Try again
-                    </button>
-                    <button type="button" className="kd-btn kd-btn--primary" onClick={() => setStep("done")}>
-                      Skip for now
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {kiroConnected && (
-                <div className="kd-wz-actions">
-                  <button
-                    type="button"
-                    className="kd-btn"
-                    onClick={() => {
-                      setReplacing(true);
-                      setLogin(null);
-                      setError(null);
-                    }}
-                  >
-                    Use another account
-                  </button>
-                  <button type="button" className="kd-btn kd-btn--primary" onClick={() => setStep("done")}>
-                    Continue
-                  </button>
-                </div>
-              )}
+              <KiroConnect
+                boardId={board.id}
+                boardName={board.name}
+                variant="wizard"
+                onAccount={setAccount}
+                onContinue={() => setStep("done")}
+                onSkip={() => setStep("done")}
+              />
             </>
           )}
 
@@ -866,7 +566,11 @@ export function BoardWizard({
                 </li>
                 <li data-ok={Boolean(account?.signed_in)}>
                   <strong>Kiro</strong>
-                  <span>{account?.signed_in ? account.email : "Not connected. Runs that need Kiro will be refused until you connect it."}</span>
+                  <span>
+                    {account?.signed_in
+                      ? `${account.email} · ${accountKind(account)}`
+                      : "Not connected. Runs that need Kiro will be refused until you connect it in the board's Details."}
+                  </span>
                 </li>
               </ul>
               <div className="kd-wz-actions">
