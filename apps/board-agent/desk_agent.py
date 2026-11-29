@@ -380,6 +380,7 @@ def pair_main(argv: list[str]) -> int:
 
 _SETUP_NAME_RE = re.compile(r"^[^\x00-\x1f<>]{1,64}$")
 SETUP_POLL_SECONDS = 2.0
+SETUP_ANNOUNCE_SECONDS = 5.0
 SETUP_MAX_BODY = 4096
 
 
@@ -475,8 +476,10 @@ class SetupServer:
         on_paired: Any,
         client_factory: Any = None,
         paired_grace: float = 4.0,
+        announce: bool = True,
     ) -> None:
         self.paired = threading.Event()
+        self._announce = announce
         self.credentials: tuple[str, str] | None = None
         self._hosts = hosts
         self._port = port
@@ -508,6 +511,18 @@ class SetupServer:
     def start(self) -> None:
         for host in self._hosts:
             threading.Thread(target=self._serve_host, args=(host,), daemon=True).start()
+        if self._announce:
+            threading.Thread(target=self._announce_loop, daemon=True).start()
+
+    def _announce_loop(self) -> None:
+        """Keep a live Pair ID with KiroDesk, so an owner on this network sees the board in the wizard."""
+        while not self._stop.is_set() and self.pairing.status != "paired":
+            if self.pairing.snapshot()["pair_status"] in ("idle", "expired"):
+                try:
+                    self.pairing.start(self._name or _setup_hostname())
+                except (httpx.HTTPError, RuntimeError, ValueError):
+                    logger.info("Could not announce the board to KiroDesk yet; retrying")
+            self._stop.wait(SETUP_ANNOUNCE_SECONDS)
 
     def stop(self) -> None:
         self._stop.set()

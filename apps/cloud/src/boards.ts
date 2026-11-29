@@ -104,6 +104,8 @@ export async function handleBoardRoute(
       return assign(request, ctx);
     case "POST /v1/boards/claim":
       return claimRequest(request, ctx, actor);
+    case "POST /v1/boards/nearby":
+      return nearby(request, ctx);
     default:
       return fail(ctx, "NOT_FOUND", "Endpoint not found.", 404);
   }
@@ -228,6 +230,30 @@ function newPairRequestCode(): string {
   return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
+/** Normalise an IP to the network it stands for: the IPv4 address itself, or the IPv6 /64. */
+export function networkOf(ip: string): string | null {
+  const value = ip.trim().toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(value);
+  const v4 = mapped ? mapped[1] : value;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v4)) {
+    return v4.split(".").every((part) => Number(part) <= 255) ? `v4:${v4}` : null;
+  }
+  if (!/^[0-9a-f:]{2,39}$/.test(value) || (value.match(/::/g) ?? []).length > 1) return null;
+  const [head, tail] = value.includes("::") ? value.split("::") : [value, ""];
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (missing < 0 || (!value.includes("::") && missing !== 0)) return null;
+  const groups = [...left, ...Array(missing).fill("0"), ...right];
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+  return `v6:${groups.slice(0, 4).map((g) => g.padStart(4, "0")).join(":")}`;
+}
+
+async function netKey(ip: string | null): Promise<string | null> {
+  const network = ip ? networkOf(ip) : null;
+  return network ? sha256Hex(`net:${network}`) : null;
+}
+
 function cleanText(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.replace(/\s+/g, " ").trim().slice(0, max);
@@ -267,8 +293,16 @@ export async function handlePairStart(
     env.DB.prepare("INSERT INTO auth_attempts (key) VALUES (?)").bind(key),
     env.DB.prepare("DELETE FROM pair_requests WHERE expires_at < datetime('now', '-1 hour')"),
     env.DB.prepare(
-      "INSERT INTO pair_requests (code, poll_hash, name, hostname, arch, expires_at) VALUES (?, ?, ?, ?, ?, datetime('now', ?))",
-    ).bind(code, await sha256Hex(pollToken), name, hostname, arch, `+${PAIR_REQUEST_TTL_MINUTES} minutes`),
+      "INSERT INTO pair_requests (code, poll_hash, name, hostname, arch, expires_at, net_key) VALUES (?, ?, ?, ?, ?, datetime('now', ?), ?)",
+    ).bind(
+      code,
+      await sha256Hex(pollToken),
+      name,
+      hostname,
+      arch,
+      `+${PAIR_REQUEST_TTL_MINUTES} minutes`,
+      await netKey(request.headers.get("cf-connecting-ip")),
+    ),
   ]);
   return ok(ctx, { code, poll_token: pollToken, expires_in: PAIR_REQUEST_TTL_MINUTES * 60 }, 201);
 }
@@ -305,10 +339,39 @@ export async function handlePairPoll(
   return ok(ctx, { status: "paired", device_id: row.device_id, device_token: token });
 }
 
+/**
+ * Unpaired boards that announced themselves from the owner's own network (the BFF passes the
+ * browser's IP). Lets the wizard find a board without the browser reaching it directly.
+ */
+async function nearby(request: Request, ctx: Ctx): Promise<Response> {
+  const body = await readBody(request, ["client_ip"]);
+  const key = await netKey(typeof body?.client_ip === "string" ? body.client_ip : null);
+  if (!body || !key) return ok(ctx, { boards: [] });
+  const result = await ctx.env.DB.prepare(
+    `SELECT code, name, hostname, arch,
+            CAST((julianday(expires_at) - julianday('now')) * 86400 AS INTEGER) AS expires_in
+     FROM pair_requests
+     WHERE net_key = ? AND device_id IS NULL AND expires_at > datetime('now')
+     ORDER BY created_at DESC LIMIT 10`,
+  )
+    .bind(key)
+    .all<{ code: string; name: string; hostname: string | null; arch: string | null; expires_in: number }>();
+  // One entry per board: a board that re-announced keeps only its newest code.
+  const seen = new Set<string>();
+  const boards = (result.results ?? []).filter((row) => {
+    const id = `${row.hostname ?? ""}|${row.arch ?? ""}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return ok(ctx, { boards });
+}
+
 /** Owner confirms the code a board showed on the USB setup page; the board becomes theirs. */
 async function claimRequest(request: Request, ctx: Ctx, actor: Actor): Promise<Response> {
-  const body = await readBody(request, ["code"]);
+  const body = await readBody(request, ["code", "name"]);
   const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
+  const chosenName = cleanText(body?.name, 64);
   if (!PAIR_CODE_RE.test(code)) return fail(ctx, "VALIDATION_ERROR", "Enter the code the board shows.", 422, "code");
   const count = await ctx.env.DB.prepare("SELECT COUNT(*) AS n FROM devices").first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_BOARDS) return fail(ctx, "BOARD_LIMIT", "Board limit reached.", 409);
@@ -323,8 +386,8 @@ async function claimRequest(request: Request, ctx: Ctx, actor: Actor): Promise<R
     ).bind(deviceId, actor.id, code),
     ctx.env.DB.prepare(
       `INSERT INTO devices (id, name, arch, token_hash, status, created_by)
-       SELECT ?, name, COALESCE(arch, 'unknown'), ?, 'offline', ? FROM pair_requests WHERE code = ? AND device_id = ?`,
-    ).bind(deviceId, placeholder, actor.id, code, deviceId),
+       SELECT ?, COALESCE(?, name), COALESCE(arch, 'unknown'), ?, 'offline', ? FROM pair_requests WHERE code = ? AND device_id = ?`,
+    ).bind(deviceId, chosenName, placeholder, actor.id, code, deviceId),
   ]);
   const device = await ctx.env.DB.prepare("SELECT id, name FROM devices WHERE id = ?")
     .bind(deviceId)

@@ -35,6 +35,25 @@ interface KiroLogin {
   error: string | null;
 }
 
+/** An unpaired board that announced itself to KiroDesk from the owner's network. */
+interface NearbyBoard {
+  code: string;
+  name: string;
+  hostname: string | null;
+  arch: string | null;
+  expires_in: number;
+}
+
+/** A board the owner can pick in Discover, found on the network, on the USB cable, or both. */
+interface Candidate {
+  key: string;
+  hostname: string;
+  arch: string;
+  where: string;
+  cloud?: NearbyBoard;
+  usb?: FoundBoard;
+}
+
 const USB_STEPS: Array<{ id: Step; label: string; detail: string }> = [
   { id: "discover", label: "Discover", detail: "Find the unpaired board on the USB cable." },
   { id: "name", label: "Name", detail: "Give it the name your team will see." },
@@ -140,7 +159,7 @@ export function BoardWizard({
   const [mode, setMode] = useState<Mode>("usb");
   const [step, setStep] = useState<Step>("discover");
   const [scanning, setScanning] = useState(true);
-  const [found, setFound] = useState<FoundBoard[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [name, setName] = useState("");
@@ -164,7 +183,9 @@ export function BoardWizard({
 
   const steps = mode === "usb" ? USB_STEPS : MANUAL_STEPS;
   const stepIndex = Math.max(0, steps.findIndex((s) => s.id === step));
-  const selected = found.find((row) => row.base === picked) ?? null;
+  const candidate = candidates.find((row) => row.key === picked) ?? null;
+  // The USB board behind the choice, when the browser can reach it directly.
+  const selected = candidate?.usb ?? null;
   const codeLeft = useCountdown(codeDeadline);
   const loginLeft = useCountdown(loginDeadline);
 
@@ -181,17 +202,37 @@ export function BoardWizard({
   }, [busy, board, onClose]);
 
   // ---------- Discover ----------
-  const scan = useCallback(async () => {
-    setScanning(true);
+  // Two ways to find a board: it announced itself to KiroDesk from this network, or the browser
+  // reaches its setup page on the USB cable. Either is enough; one entry per board.
+  const scan = useCallback(async (quiet = false) => {
+    if (!quiet) setScanning(true);
     setError(null);
-    const rows = await findLocalBoards();
-    setFound(rows);
-    setPicked(rows[0]?.base ?? null);
+    const [usb, near] = await Promise.all([
+      findLocalBoards(),
+      call<{ boards: NearbyBoard[] }>("/api/boards/nearby", { method: "GET" }),
+    ]);
+    const cloud: Candidate[] = (near?.ok && near.data ? near.data.boards : []).map((row) => ({
+      key: `cloud:${row.code}`,
+      hostname: row.hostname ?? row.name,
+      arch: row.arch ?? "",
+      where: "On your network",
+      cloud: row,
+    }));
+    const local: Candidate[] = usb
+      .filter((row) => !cloud.some((c) => c.hostname === row.status.hostname))
+      .map((row) => ({ key: `usb:${row.base}`, hostname: row.status.hostname, arch: row.status.arch, where: `USB · ${boardHost(row.base)}`, usb: row }));
+    const next = [...cloud, ...local];
+    setCandidates(next);
+    setPicked((prev) => (prev && next.some((c) => c.key === prev) ? prev : (next[0]?.key ?? null)));
     setScanning(false);
   }, []);
 
   useEffect(() => {
-    if (mode === "usb" && step === "discover") void scan();
+    if (mode !== "usb" || step !== "discover") return;
+    void scan();
+    // A board can announce itself a few seconds after boot: keep looking while this step is open.
+    const timer = window.setInterval(() => void scan(true), 5000);
+    return () => window.clearInterval(timer);
   }, [mode, step, scan]);
 
   function switchToManual() {
@@ -203,9 +244,19 @@ export function BoardWizard({
   // ---------- Name ----------
   async function submitName(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || busy || (mode === "usb" && !selected)) return;
+    if (!name.trim() || busy || (mode === "usb" && !candidate)) return;
     setBusy(true);
     setError(null);
+    if (mode === "usb" && candidate?.cloud) {
+      // The board already asked KiroDesk for this code; the name is applied when it is confirmed.
+      setSetup(null);
+      setCode(candidate.cloud.code);
+      setCodeDeadline(Date.now() + Math.max(0, candidate.cloud.expires_in) * 1000);
+      setClaimed(false);
+      setBusy(false);
+      setStep("confirm");
+      return;
+    }
     if (mode === "usb" && selected) {
       try {
         const status = await nameBoard(selected.base, name.trim());
@@ -244,7 +295,7 @@ export function BoardWizard({
     setError(null);
     const res = await call<{ board: { id: string; name: string } }>("/api/boards/claim", {
       method: "POST",
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, name: name.trim() }),
     });
     setBusy(false);
     if (!res?.ok || !res.data) {
@@ -417,16 +468,17 @@ export function BoardWizard({
                 </p>
               )}
 
-              {!scanning && found.length > 0 && (
+              {!scanning && candidates.length > 0 && (
                 <fieldset className="kd-wz-found">
                   <legend className="sr-only">Boards found</legend>
-                  {found.map((row) => (
-                    <label key={row.base} className="kd-wz-choice" data-on={picked === row.base}>
-                      <input type="radio" name="board" checked={picked === row.base} onChange={() => setPicked(row.base)} />
+                  {candidates.map((row) => (
+                    <label key={row.key} className="kd-wz-choice" data-on={picked === row.key}>
+                      <input type="radio" name="board" checked={picked === row.key} onChange={() => setPicked(row.key)} />
                       <span>
-                        <strong>{row.status.name || row.status.hostname}</strong>
+                        <strong>{row.hostname}</strong>
                         <small>
-                          {row.status.hostname} · {row.status.arch} · {boardHost(row.base)}
+                          {row.arch ? `${row.arch} · ` : ""}
+                          {row.where}
                         </small>
                       </span>
                       <span className="kd-wz-chip">Unpaired</span>
@@ -435,7 +487,7 @@ export function BoardWizard({
                 </fieldset>
               )}
 
-              {!scanning && found.length === 0 && (
+              {!scanning && candidates.length === 0 && (
                 <div className="kd-wz-empty">
                   <strong>No unpaired board found</strong>
                   <ul>
@@ -445,6 +497,7 @@ export function BoardWizard({
                         turn it back on in this site&apos;s settings (the icon left of the address), then scan again.
                       </li>
                     )}
+                    <li>The board is online. It announces itself to KiroDesk, so it shows up here even without the browser permission.</li>
                     <li>The USB cable is plugged into this computer, not only into power.</li>
                     <li>The board finished booting (give it a minute after power-on).</li>
                     <li>The board is not paired yet. A paired board stops answering here and only dials out.</li>
@@ -464,9 +517,9 @@ export function BoardWizard({
                   <button
                     type="button"
                     className="kd-btn kd-btn--primary"
-                    disabled={scanning || !selected}
+                    disabled={scanning || !candidate}
                     onClick={() => {
-                      setName((prev) => prev || selected?.status.hostname || "");
+                      setName((prev) => prev || candidate?.hostname || "");
                       setStep("name");
                     }}
                   >
@@ -484,8 +537,8 @@ export function BoardWizard({
                 Name your board
               </h1>
               <p className="kd-wz-sub">
-                {mode === "usb" && selected
-                  ? `This is how ${selected.status.hostname} appears in the sidebar and in every chat that runs on it.`
+                {mode === "usb" && candidate
+                  ? `This is how ${candidate.hostname} appears in the sidebar and in every chat that runs on it.`
                   : "This is how it appears in the sidebar and in every chat that runs on it."}
               </p>
               <label className="kd-wz-field">

@@ -57,8 +57,15 @@ def _request(url: str, method: str = "GET", body: dict[str, Any] | None = None, 
         return err.code, dict(err.headers), json.loads(err.read() or b"{}")
 
 
-def _start(agent: ModuleType, monkeypatch: pytest.MonkeyPatch, saved: list[tuple[str, str]], polls: int = 1):
+def _start(
+    agent: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    saved: list[tuple[str, str]],
+    polls: int = 1,
+    announce: bool = False,
+):
     monkeypatch.setattr(agent, "SETUP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(agent, "SETUP_ANNOUNCE_SECONDS", 0.05)
     factory, seen = _fake_cloud(polls)
     server = agent.SetupServer(
         cloud_url="https://kiro-desk-cloud.example.workers.dev",
@@ -68,6 +75,7 @@ def _start(agent: ModuleType, monkeypatch: pytest.MonkeyPatch, saved: list[tuple
         on_paired=lambda device_id, token: saved.append((device_id, token)),
         client_factory=factory,
         paired_grace=0.2,
+        announce=announce,
     )
     server.start()
     for _ in range(100):
@@ -124,6 +132,27 @@ def test_setup_refuses_other_pages_and_bad_names(monkeypatch: pytest.MonkeyPatch
         assert headers.get("Access-Control-Allow-Private-Network") == "true"
         _, other, _ = _request(url, "OPTIONS", headers={"Origin": "https://evil.example"})
         assert "Access-Control-Allow-Origin" not in other
+    finally:
+        server.stop()
+
+
+def test_board_announces_itself_and_pairs_without_the_browser_reaching_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    saved: list[tuple[str, str]] = []
+    server, url, seen = _start(agent, monkeypatch, saved, polls=3, announce=True)
+    try:
+        for _ in range(100):
+            if seen["start"]:
+                break
+            time.sleep(0.02)
+        assert seen["start"] == 1  # asked KiroDesk for a Pair ID on its own, no POST /setup
+        assert _request(url)[2]["code"] == "ABCD-2345"
+        for _ in range(100):
+            if saved:
+                break
+            time.sleep(0.05)
+        assert saved == [("dev123", "t" * 64)]
+        assert seen["start"] == 1  # no second announcement while the first was live
     finally:
         server.stop()
 
