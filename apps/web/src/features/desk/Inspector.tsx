@@ -15,7 +15,7 @@ import { CloseIcon } from "@/components/Icons";
 
 import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
 
-import type { UsageInfo } from "./types";
+import type { KiroBalance, UsageInfo } from "./types";
 
 export type InspectorTab = "chat" | "board" | "approvals" | "guide";
 
@@ -51,6 +51,8 @@ interface Props {
   onTab: (tab: InspectorTab) => void;
   onClose: () => void;
   usage: UsageInfo | null;
+  /** The board's Kiro plan balance; null for members or while it loads. */
+  kiroBalance: KiroBalance | null;
   chatCredits: number;
   creditsSaved: number;
   status: KiroStatusData | null;
@@ -169,6 +171,44 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+const BALANCE_UNAVAILABLE: Record<NonNullable<KiroBalance["reason"]>, string> = {
+  signed_out: "This board is not signed in to Kiro.",
+  unavailable: "The board could not read the Kiro balance right now.",
+  unreadable: "This kiro-cli version reports usage in a format KiroDesk does not read yet.",
+};
+
+function KiroPlanCard({ balance }: { balance: KiroBalance }) {
+  const manage = (
+    <a className="kd-link-btn" href={balance.manage_url} target="_blank" rel="noopener noreferrer">
+      Manage plan on kiro.dev
+    </a>
+  );
+  if (!balance.available || balance.limit == null || balance.remaining == null) {
+    return (
+      <Card title="Kiro plan">
+        <p className="kd-empty-note">{BALANCE_UNAVAILABLE[balance.reason ?? "unavailable"]}</p>
+        {manage}
+      </Card>
+    );
+  }
+  const leftPct = Math.max(0, Math.min(100, (balance.remaining / balance.limit) * 100));
+  const fmt = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
+  return (
+    <Card title="Kiro plan" aside={balance.plan ?? undefined}>
+      <div className="kd-meter" role="img" aria-label={`${leftPct.toFixed(0)}% of the plan's credits left`}>
+        <span style={{ inlineSize: `${leftPct}%` }} />
+      </div>
+      <dl>
+        <Row label="Credits left" value={`${fmt(balance.remaining)} of ${balance.limit}`} />
+        <Row label="Used this period" value={fmt(balance.used ?? 0)} />
+        {balance.resets_on && <Row label="Resets on" value={balance.resets_on} />}
+      </dl>
+      <p className="kd-empty-note">Estimated by kiro-cli for the board&apos;s Kiro account, across every client that uses it.</p>
+      {manage}
+    </Card>
+  );
+}
+
 function formatUptime(seconds: number): string {
   const d = Math.floor(seconds / 86400);
   const h = Math.floor((seconds % 86400) / 3600);
@@ -235,6 +275,7 @@ export function Inspector(p: Props) {
       <div className="kd-inspector-body" role="tabpanel">
         {p.tab === "chat" && (
           <>
+            {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} />}
             <Card title="Usage" aside={limit ? `${money(used)} of ${limit} cr` : `${money(used)} cr this month`}>
               {limit ? (
                 <div className="kd-meter" role="img" aria-label={`${pct.toFixed(0)}% of the monthly allowance used`}>

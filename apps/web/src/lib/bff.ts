@@ -12,6 +12,7 @@ const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/api\/kiro\/auth\/login$/,
   /^\/api\/kiro\/auth\/login\/cancel$/,
   /^\/api\/kiro\/auth\/logout$/,
+  /^\/api\/kiro\/auth\/usage$/,
   /^\/api\/kiro\/capabilities$/,
   /^\/api\/kiro\/mcp\/catalog$/,
   /^\/api\/kiro\/projects$/,

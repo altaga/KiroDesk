@@ -16,6 +16,7 @@ import contextlib
 import json
 import re
 import shutil
+import tempfile
 import time
 from functools import lru_cache
 from typing import Any, Literal
@@ -52,13 +53,14 @@ def cli_argv(settings: Settings) -> list[str]:
     return [resolved]
 
 
-async def _run(argv: list[str], timeout: float) -> tuple[int, str]:
+async def _run(argv: list[str], timeout: float, cwd: str | None = None) -> tuple[int, str]:
     proc = await asyncio.create_subprocess_exec(
         *argv,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         env=build_child_env(None),
+        cwd=cwd,
     )
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
@@ -87,6 +89,97 @@ async def whoami(settings: Settings) -> dict[str, Any]:
         "provider": str(data.get("provider") or "")[:40] or None,
         "account_type": str(data.get("accountType") or "")[:40] or None,
     }
+
+
+USAGE_TIMEOUT_SECONDS = 30
+USAGE_CACHE_SECONDS = 120
+# If `/usage` stops answering in the expected format (a kiro-cli change), wait long before trying
+# again: an unknown slash command could be sent to the model as a prompt and spend credits.
+USAGE_RETRY_AFTER_FAILURE_SECONDS = 30 * 60
+USAGE_MANAGE_URL = "https://app.kiro.dev/account/usage"
+
+_USAGE_HEAD_RE = re.compile(r"resets on (\d{4}-\d{2}-\d{2})\s*\|\s*([A-Za-z0-9][A-Za-z0-9 +._-]{0,39})")
+_USAGE_CREDITS_RE = re.compile(r"Credits \((\d[\d,]*(?:\.\d+)?) of (\d[\d,]*(?:\.\d+)?) covered in plan\)")
+
+
+def parse_usage(text: str) -> dict[str, Any] | None:
+    """Read the plan, credits and reset date from `kiro-cli chat --no-interactive /usage`.
+
+    The output looks like:
+        Estimated Usage | resets on 2026-12-01 | KIRO FREE
+        Credits (0.04 of 50 covered in plan), 0.1%
+    Anything else returns None.
+    """
+    clean = _ANSI_RE.sub("", text)
+    credits = _USAGE_CREDITS_RE.search(clean)
+    if not credits:
+        return None
+    used = float(credits.group(1).replace(",", ""))
+    limit = float(credits.group(2).replace(",", ""))
+    if limit <= 0 or used < 0:
+        return None
+    head = _USAGE_HEAD_RE.search(clean)
+    return {
+        "plan": head.group(2).strip() if head else None,
+        "resets_on": head.group(1) if head else None,
+        "used": round(used, 4),
+        "limit": round(limit, 4),
+        "remaining": round(max(0.0, limit - used), 4),
+    }
+
+
+class KiroUsageReader:
+    """The board's Kiro plan balance, cached because each read takes several seconds."""
+
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+        self._value: dict[str, Any] | None = None
+        self._fresh_until = 0.0
+        self.allow_in_tests = False
+
+    def clear(self) -> None:
+        self._value = None
+        self._fresh_until = 0.0
+
+    async def read(self, settings: Settings, *, refresh: bool = False) -> dict[str, Any]:
+        if is_test_environment() and not self.allow_in_tests:
+            raise KiroEngineError(
+                code="KIRO_TEST_LOCK", message="kiro-cli usage reads are blocked during automated tests.", status_code=403
+            )
+        async with self._lock:
+            now = time.monotonic()
+            # A forced refresh is honoured only for a good value, never to retry after a failure.
+            if self._value is not None and now < self._fresh_until and not (refresh and self._value["available"]):
+                return self._value
+            value = await self._fetch(settings)
+            self._value = value
+            self._fresh_until = now + (USAGE_CACHE_SECONDS if value["available"] else USAGE_RETRY_AFTER_FAILURE_SECONDS)
+            if value.get("reason") == "signed_out":
+                self._fresh_until = now  # signing in should show the balance straight away
+            return value
+
+    async def _fetch(self, settings: Settings) -> dict[str, Any]:
+        base = {"manage_url": USAGE_MANAGE_URL, "checked_at": int(time.time())}
+        account = await whoami(settings)
+        if not account["signed_in"]:
+            return {"available": False, "reason": "signed_out", **base}
+        try:
+            # Run from an empty directory so no workspace agents, hooks or MCP servers load.
+            with tempfile.TemporaryDirectory(prefix="kd-usage-") as scratch:
+                _, out = await _run(
+                    [*cli_argv(settings), "chat", "--no-interactive", "/usage"], USAGE_TIMEOUT_SECONDS, cwd=scratch
+                )
+        except KiroEngineError:
+            return {"available": False, "reason": "unavailable", **base}
+        parsed = parse_usage(out)
+        if parsed is None:
+            return {"available": False, "reason": "unreadable", **base}
+        return {"available": True, **parsed, **base}
+
+
+@lru_cache(maxsize=1)
+def get_usage_reader() -> KiroUsageReader:
+    return KiroUsageReader()
 
 
 class KiroLoginManager:
@@ -207,6 +300,8 @@ class KiroLoginManager:
             if self._state == "pending":
                 self._state = "succeeded" if code == 0 else "failed"
                 self._error = None if code == 0 else "Kiro did not complete the sign-in. Start again."
+                if code == 0:
+                    get_usage_reader().clear()
         except asyncio.CancelledError:
             await self._kill()
             raise
@@ -298,4 +393,16 @@ async def kiro_auth_logout(
     """Sign the board out of Kiro. Runs that need Kiro stop working until it signs in again."""
     await manager.cancel()
     await _run([*cli_argv(settings), "logout"], WHOAMI_TIMEOUT_SECONDS)
+    get_usage_reader().clear()
     return _ok(request, {"account": await whoami(settings)})
+
+
+@router.get("/usage")
+async def kiro_auth_usage(
+    request: Request,
+    refresh: bool = False,
+    settings: Settings = Depends(get_settings),
+    reader: KiroUsageReader = Depends(get_usage_reader),
+) -> dict[str, Any]:
+    """The Kiro plan balance of the board's account: plan, credits used and left, reset date."""
+    return _ok(request, {"usage": await reader.read(settings, refresh=refresh)})

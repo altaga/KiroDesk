@@ -33,6 +33,19 @@ export interface UsageInfo {
   limit: number | null;
 }
 
+/** The plan balance of the board's Kiro account, as `kiro-cli /usage` reports it. Owners only. */
+export interface KiroBalance {
+  available: boolean;
+  reason?: "signed_out" | "unavailable" | "unreadable";
+  plan?: string | null;
+  resets_on?: string | null;
+  used?: number;
+  limit?: number;
+  remaining?: number;
+  manage_url: string;
+  checked_at: number;
+}
+
 export type ModeSelection = "auto" | "local" | "kiro_cli";
 
 export const ENGINE_CHOICES: Array<{ value: ModeSelection; label: string; tag: string; hint: string }> = [

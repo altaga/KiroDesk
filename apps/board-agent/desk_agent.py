@@ -595,6 +595,14 @@ class SetupServer:
                 self._json(200, owner.status())
 
             def do_POST(self) -> None:  # noqa: N802
+                # Read the (bounded) body before any reply, but parse it only after the checks.
+                # Closing a socket with unread data resets the connection, so a rejected client
+                # would see a network error instead of the 403/404/409.
+                try:
+                    length = min(max(int(self.headers.get("Content-Length") or 0), 0), SETUP_MAX_BODY)
+                except ValueError:
+                    length = 0
+                raw = self.rfile.read(length) if length else b""
                 if self.path.split("?")[0] != "/setup":
                     self._json(404, {"ok": False, "error": "not_found"})
                     return
@@ -605,8 +613,7 @@ class SetupServer:
                     self._json(409, {"ok": False, "error": "This board is already paired."})
                     return
                 try:
-                    length = min(int(self.headers.get("Content-Length") or 0), SETUP_MAX_BODY)
-                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = json.loads(raw or b"{}")
                 except (ValueError, json.JSONDecodeError):
                     body = {}
                 name = " ".join(str((body or {}).get("name") or "").split())[:64]

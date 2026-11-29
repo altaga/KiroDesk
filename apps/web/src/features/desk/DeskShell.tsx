@@ -38,7 +38,7 @@ import { type CrewMember, type CrewState, streamAgent, synthesisPrompt } from ".
 import { type BoardFact, Conversation } from "./Conversation";
 import { Inspector, type InspectorTab, type WorkflowDetail, type WorkflowRun } from "./Inspector";
 import { Sidebar } from "./Sidebar";
-import type { ActivityStep, ChatSummary, ModeSelection, SavedTurn, UsageInfo } from "./types";
+import type { ActivityStep, ChatSummary, KiroBalance, ModeSelection, SavedTurn, UsageInfo } from "./types";
 
 const DEFAULT_SESSION_ID = "desk-draft";
 const COCKPIT_HEADER = { "X-Requested-With": "KiroDesk-Cockpit" };
@@ -65,6 +65,10 @@ async function apiSend<T>(path: string, method: "POST" | "PATCH" | "DELETE", bod
   });
   if (res.status === 401) window.location.assign("/login");
   return (await res.json().catch(() => ({ ok: false, meta: { request_id: "" } }))) as ApiEnvelope<T>;
+}
+
+function fmtCredits(n: number): string {
+  return n >= 1 ? n.toFixed(2) : n.toFixed(3);
 }
 
 async function bffGet<T>(path: string): Promise<ApiEnvelope<T>> {
@@ -123,6 +127,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [chatsLoaded, setChatsLoaded] = useState(false);
   const [turns, setTurns] = useState<SavedTurn[]>([]);
   const [usage, setUsage] = useState<UsageInfo | null>(null);
+  const [kiroBalance, setKiroBalance] = useState<KiroBalance | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [boardsLoaded, setBoardsLoaded] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
@@ -363,6 +368,23 @@ export function DeskShell({ user }: { user: SessionUser }) {
     setOpenedFile(res.data);
   }
 
+  // The board's Kiro plan balance. Reading it takes the board several seconds, so it loads on its
+  // own and never holds up the cockpit. Only owners may see the board's Kiro account.
+  const isOwner = user.role === "owner";
+  const loadKiroBalance = useCallback(
+    async (refresh = false) => {
+      if (!isOwner) return;
+      const res = await bffGet<{ usage: KiroBalance }>(`kiro/auth/usage${refresh ? "?refresh=true" : ""}`).catch(() => null);
+      setKiroBalance(res?.ok && res.data ? res.data.usage : null);
+    },
+    [isOwner],
+  );
+
+  useEffect(() => {
+    setKiroBalance(null);
+    if (boardId) void loadKiroBalance();
+  }, [boardId, loadKiroBalance]);
+
   const reloadChatList = useCallback(async () => {
     const [chatsRes, usageRes] = await Promise.all([apiGet<{ chats: ChatSummary[] }>("/api/chats"), apiGet<UsageInfo>("/api/usage")]);
     if (chatsRes.ok && chatsRes.data) setChats(chatsRes.data.chats);
@@ -418,6 +440,7 @@ ${body}` : body;
       mcp_servers: mcpServers,
     });
     await reloadChatList();
+    if (credits > 0) void loadKiroBalance(true);
   }
 
   async function executeRun(promptText: string, opts: { resumeId?: string | null; approveTools?: string[]; agent?: string; skipUser?: boolean; label?: string; workflow?: string; workflowInput?: string; retry?: boolean } = {}) {
@@ -652,6 +675,7 @@ ${body}` : body;
         mcp_servers: mcpServers,
       });
       await reloadChatList();
+      if (total > 0) void loadKiroBalance(true);
     } catch {
       setLoadError("The crew run was interrupted.");
       setCrew(null);
@@ -1117,6 +1141,26 @@ ${body}` : body;
           )}
           {!noBoard && (
             <div className="kd-top-actions">
+              {kiroBalance?.available && kiroBalance.limit != null && kiroBalance.remaining != null ? (
+                <button
+                  type="button"
+                  className="kd-top-meter kd-top-meter--btn"
+                  title={`${kiroBalance.plan ?? "Kiro"} plan on ${boardName}: ${fmtCredits(kiroBalance.used ?? 0)} of ${kiroBalance.limit} credits used${kiroBalance.resets_on ? `, resets on ${kiroBalance.resets_on}` : ""}. Open usage details.`}
+                  aria-label={`Kiro credits left: ${fmtCredits(kiroBalance.remaining)} of ${kiroBalance.limit}`}
+                  onClick={() => {
+                    setInspectorTab("chat");
+                    setInspectorOpen(true);
+                  }}
+                >
+                  <span className="kd-top-meter-value">
+                    {fmtCredits(kiroBalance.remaining)} / {kiroBalance.limit}
+                  </span>
+                  <span className="kd-top-meter-unit">credits left</span>
+                  <span className="kd-top-meter-bar" aria-hidden="true">
+                    <span style={{ inlineSize: `${Math.min(100, (kiroBalance.remaining / kiroBalance.limit) * 100)}%` }} />
+                  </span>
+                </button>
+              ) : (
               <button
                 type="button"
                 className="kd-top-meter kd-top-meter--btn"
@@ -1146,6 +1190,7 @@ ${body}` : body;
                   </span>
                 ) : null}
               </button>
+              )}
               <button
                 type="button"
                 className="kd-icon-btn"
@@ -1248,6 +1293,7 @@ ${body}` : body;
           onTab={setInspectorTab}
           onClose={() => setInspectorOpen(false)}
           usage={usage}
+          kiroBalance={kiroBalance}
           chatCredits={creditsUsedTotal}
           creditsSaved={creditsSavedTotal}
           status={status}
