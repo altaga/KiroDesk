@@ -297,6 +297,7 @@ async def run_agent_loop(
                     additional_headers={"X-Device-Token": device_token},
                     ping_interval=20,
                     ping_timeout=10,
+                    close_timeout=3,
                 ) as ws:
                     logger.info("Connected to cloud relay at %s", relay_url)
                     backoff = 1.0
@@ -351,6 +352,11 @@ async def run_agent_loop(
                 await asyncio.sleep(backoff)
                 backoff = min(30.0, backoff * 2)
             except Exception as exc:
+                # The relay often drops the socket instead of answering our close: after a reset
+                # that still means "unpair now", not "reconnect".
+                if reset_done:
+                    unpair(env_file)
+                    return
                 logger.warning("Relay connection closed (%s); retrying in %.1fs", type(exc).__name__, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(30.0, backoff * 2)

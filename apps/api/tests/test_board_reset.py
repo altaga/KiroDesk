@@ -194,3 +194,59 @@ def test_setup_label_falls_back_when_the_model_is_unknown(tmp_path: Path, monkey
     junk.write_text("To be filled by O.E.M.\n")
     monkeypatch.setattr(agent, "_MODEL_FILES", (str(junk), str(tmp_path / "missing")))
     assert agent.board_model() == "Edge board"
+
+
+def test_reset_unpairs_even_when_the_relay_drops_the_socket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seen on a real board: after the reset the relay never answers our close, so the socket
+    ends with ConnectionClosedError. The board must still unpair and return, not reconnect."""
+    agent = _agent()
+    env = _env(tmp_path)
+    connects: list[int] = []
+
+    class FakeSocket:
+        def __init__(self) -> None:
+            self.closed = asyncio.Event()
+
+        async def send(self, _data: str) -> None:
+            return None
+
+        async def close(self) -> None:
+            self.closed.set()
+
+        def __aiter__(self) -> "FakeSocket":
+            self._sent = False
+            return self
+
+        async def __anext__(self) -> str:
+            if not self._sent:
+                self._sent = True
+                return json.dumps({"id": "r1", "method": "POST", "path": "/api/kiro/auth/factory-reset", "body": '{"confirm":"RESET"}'})
+            await self.closed.wait()
+            raise agent.websockets.exceptions.ConnectionClosedError(None, None)
+
+    class FakeConnect:
+        async def __aenter__(self) -> FakeSocket:
+            return FakeSocket()
+
+        async def __aexit__(self, *_exc: Any) -> bool:
+            return False
+
+    def fake_connect(*_args: Any, **kwargs: Any) -> FakeConnect:
+        connects.append(1)
+        assert kwargs.get("close_timeout") == 3
+        return FakeConnect()
+
+    async def ok_reply(frame: dict[str, Any], *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        return {"id": frame["id"], "status": 200, "headers": {}, "body": "{}"}
+
+    monkeypatch.setattr(agent.websockets, "connect", fake_connect)
+    monkeypatch.setattr(agent, "handle_proxy_frame", ok_reply)
+
+    asyncio.run(
+        asyncio.wait_for(
+            agent.run_agent_loop(relay_url="wss://relay.example/v1/agent/connect", device_token="secret-token", env_file=env),
+            timeout=10,
+        )
+    )
+    assert connects == [1]  # no reconnect after the reset
+    assert "DEVICE_TOKEN" not in env.read_text()
