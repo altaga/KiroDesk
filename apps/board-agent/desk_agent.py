@@ -199,9 +199,30 @@ async def stream_proxy_frame(
 
 
 FACTORY_RESET_PATH = "/api/kiro/auth/factory-reset"
-# KiroDesk answers 401 only when it no longer knows this board's token: the board was removed
-# (or re-paired elsewhere). A few in a row, never one, before the board resets itself.
-REJECTIONS_BEFORE_RESET = 3
+# The relay answers 410 BOARD_REMOVED only for the token of a board an owner removed in KiroDesk.
+# That is the only connection answer that resets the board; a 401 or any fault never does.
+BOARD_REMOVED_STATUS = 410
+BOARD_REMOVED_CODE = "BOARD_REMOVED"
+
+
+def is_board_removed(exc: Exception) -> bool:
+    """True only for the relay's explicit 410 BOARD_REMOVED answer."""
+    response = getattr(exc, "response", None)
+    if getattr(response, "status_code", None) != BOARD_REMOVED_STATUS:
+        return False
+    headers = getattr(response, "headers", None)
+    try:
+        if headers is not None and str(headers.get("X-KD-Board-Removed", "")).strip() == "1":
+            return True
+    except (AttributeError, TypeError):
+        pass
+    body = getattr(response, "body", b"") or b""
+    try:
+        parsed = json.loads(body.decode("utf-8", errors="replace") if isinstance(body, (bytes, bytearray)) else str(body))
+    except ValueError:
+        return False
+    error = parsed.get("error") if isinstance(parsed, dict) else None
+    return isinstance(error, dict) and error.get("code") == BOARD_REMOVED_CODE
 
 
 def is_factory_reset(frame: dict[str, Any]) -> bool:
@@ -287,7 +308,6 @@ async def run_agent_loop(
         raise ValueError("DEVICE_TOKEN must not be empty.")
 
     backoff = 1.0
-    rejected = 0
     async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, read=None)) as client:
         while True:
             reset_done = False
@@ -301,7 +321,6 @@ async def run_agent_loop(
                 ) as ws:
                     logger.info("Connected to cloud relay at %s", relay_url)
                     backoff = 1.0
-                    rejected = 0
                     send_lock = asyncio.Lock()
                     tasks: set[asyncio.Task[None]] = set()
 
@@ -341,11 +360,16 @@ async def run_agent_loop(
                 raise
             except InvalidStatus as exc:
                 status = getattr(getattr(exc, "response", None), "status_code", None)
-                rejected = rejected + 1 if status == 401 else 0
-                if rejected >= REJECTIONS_BEFORE_RESET:
-                    logger.warning("KiroDesk no longer accepts this board's token: resetting the board")
+                if is_board_removed(exc):
+                    # The owner removed this board in KiroDesk: the only answer that resets it.
+                    logger.warning("KiroDesk says the owner removed this board: resetting it")
                     if not await reset_local_kiro(client, validated_local, operator_token):
-                        logger.warning("Kiro sign-out failed; unpairing anyway so the board can be added again")
+                        # Keep the pairing: the next connection gets BOARD_REMOVED again and retries
+                        # the Kiro sign-out, so the board never unpairs while still signed in.
+                        logger.warning("Kiro sign-out failed; will retry on the next connection")
+                        await asyncio.sleep(backoff)
+                        backoff = min(30.0, backoff * 2)
+                        continue
                     unpair(env_file)
                     return
                 logger.warning("Relay refused the connection (HTTP %s); retrying in %.1fs", status, backoff)

@@ -105,6 +105,16 @@ async function handleAgentConnect(
     .first<DeviceRow>();
 
   if (!row || !timingSafeEqual(row.token_hash, tokenHash)) {
+    // Only a token whose board an owner removed gets BOARD_REMOVED, the one answer that makes a
+    // board sign out of Kiro and return to setup mode. Every other unknown token stays a plain 401.
+    const revoked = await env.DB.prepare("SELECT token_hash FROM revoked_devices WHERE token_hash = ?")
+      .bind(tokenHash)
+      .first<{ token_hash: string }>();
+    if (revoked && timingSafeEqual(revoked.token_hash, tokenHash)) {
+      return jsonError("BOARD_REMOVED", "The owner removed this board from KiroDesk.", requestId, 410, {
+        headers: { "X-KD-Board-Removed": "1" },
+      });
+    }
     return jsonError("DEVICE_UNAUTHORIZED", "Invalid device token.", requestId, 401);
   }
 

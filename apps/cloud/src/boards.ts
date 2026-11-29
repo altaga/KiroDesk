@@ -171,12 +171,17 @@ async function remove(request: Request, ctx: Ctx): Promise<Response> {
   const deviceId = body ? id(body.device_id) : null;
   if (!deviceId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
   const result = await ctx.env.DB.batch([
+    // Remember the board's token so that, when it connects again, the relay can tell it that the
+    // owner removed it (BOARD_REMOVED). Only this record ever makes a board reset itself.
+    ctx.env.DB.prepare(
+      "INSERT OR IGNORE INTO revoked_devices (token_hash, device_id) SELECT token_hash, id FROM devices WHERE id = ? AND token_hash IS NOT NULL AND token_hash <> ''",
+    ).bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM pairing_codes WHERE device_id = ?").bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM usage_ledger WHERE device_id = ?").bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM board_members WHERE device_id = ?").bind(deviceId),
     ctx.env.DB.prepare("DELETE FROM devices WHERE id = ?").bind(deviceId),
   ]);
-  if (!result[3].meta.changes) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
+  if (!result[4].meta.changes) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
   return ok(ctx, { removed: true });
 }
 

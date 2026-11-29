@@ -79,23 +79,30 @@ class _Rejected(Exception):
     pass
 
 
-def test_repeated_401_resets_the_board_and_returns(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    agent = _agent()
-    env = _env(tmp_path)
-    attempts: list[int] = []
+class _Response:
+    def __init__(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None) -> None:
+        self.status_code = status
+        self.body = body
+        self.headers = headers or {}
 
-    class FakeResponse:
-        status_code = 401
+
+REMOVED_BODY = json.dumps({"ok": False, "error": {"code": "BOARD_REMOVED", "message": "removed"}}).encode()
+
+
+def _run_loop(agent: ModuleType, env: Path, monkeypatch: pytest.MonkeyPatch, responses: list[_Response], reset_ok: bool = True) -> tuple[list[int], list[str]]:
+    """Feed connection answers to the agent; stop with CancelledError when they run out."""
+    attempts: list[int] = []
+    reset_calls: list[str] = []
 
     def fake_connect(*_args: Any, **_kwargs: Any) -> Any:
         attempts.append(1)
-        raise agent.InvalidStatus(FakeResponse())
-
-    reset_calls: list[str] = []
+        if len(attempts) > len(responses):
+            raise asyncio.CancelledError
+        raise agent.InvalidStatus(responses[len(attempts) - 1])
 
     async def fake_reset(_client: Any, _url: str, token: str | None) -> bool:
         reset_calls.append(token or "")
-        return True
+        return reset_ok
 
     async def no_sleep(_seconds: float) -> None:
         return None
@@ -103,48 +110,60 @@ def test_repeated_401_resets_the_board_and_returns(tmp_path: Path, monkeypatch: 
     monkeypatch.setattr(agent.websockets, "connect", fake_connect)
     monkeypatch.setattr(agent, "reset_local_kiro", fake_reset)
     monkeypatch.setattr(agent.asyncio, "sleep", no_sleep)
-
-    asyncio.run(
-        agent.run_agent_loop(
-            relay_url="wss://relay.example/v1/agent/connect",
-            device_token="secret-token",
-            operator_token="op",
-            env_file=env,
+    try:
+        asyncio.run(
+            agent.run_agent_loop(
+                relay_url="wss://relay.example/v1/agent/connect", device_token="secret-token", operator_token="op", env_file=env
+            )
         )
-    )
-    assert len(attempts) == agent.REJECTIONS_BEFORE_RESET
-    assert reset_calls == ["op"]
+    except asyncio.CancelledError:
+        pass
+    return attempts, reset_calls
+
+
+def test_board_removed_resets_on_the_first_contact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    attempts, resets = _run_loop(agent, env, monkeypatch, [_Response(410, REMOVED_BODY)])
+    assert attempts == [1] and resets == ["op"]
     assert "DEVICE_TOKEN" not in env.read_text()
 
 
-def test_other_refusals_never_reset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_board_removed_header_alone_is_enough(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     agent = _agent()
     env = _env(tmp_path)
-    attempts: list[int] = []
+    attempts, resets = _run_loop(agent, env, monkeypatch, [_Response(410, b"", {"X-KD-Board-Removed": "1"})])
+    assert attempts == [1] and resets == ["op"]
+    assert "DEVICE_TOKEN" not in env.read_text()
 
-    class FakeResponse:
-        status_code = 503
 
-    def fake_connect(*_args: Any, **_kwargs: Any) -> Any:
-        attempts.append(1)
-        if len(attempts) > 6:
-            raise asyncio.CancelledError
-        raise agent.InvalidStatus(FakeResponse())
-
-    async def fake_reset(*_args: Any) -> bool:
-        raise AssertionError("must not reset on a 503")
-
-    async def no_sleep(_seconds: float) -> None:
-        return None
-
-    monkeypatch.setattr(agent.websockets, "connect", fake_connect)
-    monkeypatch.setattr(agent, "reset_local_kiro", fake_reset)
-    monkeypatch.setattr(agent.asyncio, "sleep", no_sleep)
-    with pytest.raises(asyncio.CancelledError):
-        asyncio.run(
-            agent.run_agent_loop(relay_url="wss://relay.example/v1/agent/connect", device_token="t", env_file=env)
-        )
+@pytest.mark.parametrize(
+    "response",
+    [
+        _Response(401, json.dumps({"ok": False, "error": {"code": "DEVICE_UNAUTHORIZED"}}).encode()),
+        _Response(401, REMOVED_BODY),  # the code alone, without the 410, is not a removal
+        _Response(410, b"gone"),  # a 410 without the removal signal is not a removal
+        _Response(410, json.dumps({"ok": False, "error": {"code": "SOMETHING_ELSE"}}).encode()),
+        _Response(403, b""),
+        _Response(503, b""),
+    ],
+)
+def test_nothing_but_board_removed_ever_resets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: _Response) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    attempts, resets = _run_loop(agent, env, monkeypatch, [response] * 8)
+    assert len(attempts) == 9  # kept retrying every time
+    assert resets == []
     assert "DEVICE_TOKEN=secret-token" in env.read_text()
+
+
+def test_failed_sign_out_keeps_the_pairing_and_retries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    agent = _agent()
+    env = _env(tmp_path)
+    removed = _Response(410, REMOVED_BODY)
+    attempts, resets = _run_loop(agent, env, monkeypatch, [removed, removed], reset_ok=False)
+    assert resets == ["op", "op"]  # tried again on the next BOARD_REMOVED
+    assert "DEVICE_TOKEN=secret-token" in env.read_text()  # never unpaired while still signed in
 
 
 def test_reset_request_goes_to_loopback_with_the_operator_token() -> None:
