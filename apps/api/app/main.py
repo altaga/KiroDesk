@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.chat.routes import router as approvals_router
 from app.config import get_settings
 from app.edge.routes import router as edge_router
+from app.kiro.kiro_login import router as kiro_auth_router
 from app.kiro.routes import router as kiro_router, verify_operator_bearer
 from app.kiro.types import KiroEngineError
 from app.router.routes import router as router_api_router
@@ -165,6 +166,7 @@ def create_app() -> FastAPI:
             "meta": {"request_id": request.state.request_id},
         }
 
+    app.include_router(kiro_auth_router)
     app.include_router(kiro_router)
     app.include_router(router_api_router)
     app.include_router(approvals_router)

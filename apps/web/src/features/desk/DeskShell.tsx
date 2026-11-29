@@ -1,6 +1,7 @@
 "use client";
 
 import { BrandMark } from "@/components/BrandMark";
+import { BoardWizard } from "@/features/boards/BoardWizard";
 import type {
   ApiEnvelope,
   ApprovalRecord,
@@ -124,6 +125,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [boards, setBoards] = useState<Board[]>([]);
   const [boardsLoaded, setBoardsLoaded] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [boardId, setBoardId] = useState<string | null>(null);
   const [cloudUrl, setCloudUrl] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -955,6 +957,29 @@ ${body}` : body;
         Skip to conversation
       </a>
 
+      {wizardOpen && (
+        <BoardWizard
+          cloudUrl={cloudUrl}
+          onClose={(changed) => {
+            setWizardOpen(false);
+            if (changed) void refreshCockpit();
+          }}
+          onFinish={(id) => {
+            setWizardOpen(false);
+            try {
+              window.localStorage.setItem("kd.board", id);
+            } catch {
+              /* storage unavailable */
+            }
+            resetConversation();
+            // Selecting the board re-runs refreshCockpit, which loads the list including it.
+            setActiveBoard(id);
+            if (id === boardId) void refreshCockpit();
+            else setBoardId(id);
+          }}
+        />
+      )}
+
       {sidebarOpen && <button type="button" className="kd-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
 
       <Sidebar
@@ -976,6 +1001,7 @@ ${body}` : body;
             disabled={isStreaming}
             onSelect={selectBoard}
             onChanged={() => void refreshCockpit()}
+            onAddBoard={() => setWizardOpen(true)}
           />
         }
         projectSlot={
@@ -1184,6 +1210,7 @@ ${body}` : body;
               setInspectorTab("board");
               setInspectorOpen(true);
             }}
+            onAddBoard={() => setWizardOpen(true)}
           />
 
           {!noBoard && <Composer

@@ -155,6 +155,8 @@ interface Props {
   boardFacts: BoardFact[];
   online: boolean;
   onInspectBoard: () => void;
+  /** Opens the add-a-board onboarding (owners only). */
+  onAddBoard?: () => void;
 }
 
 export function Conversation({
@@ -177,6 +179,7 @@ export function Conversation({
   boardFacts,
   online,
   onInspectBoard,
+  onAddBoard,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -225,9 +228,16 @@ export function Conversation({
             <h1>Connect your first board</h1>
             <p>
               {isOwner
-                ? "Use Add board in the sidebar. You get a one-time pairing code to run on the edge node; the board shows as ONLINE once its agent connects."
-                : "No board is connected yet. Ask the workspace owner to add one."}
+                ? "Name it, pair it with one command, and connect its Kiro account. Kiro then runs on your own hardware."
+                : "You have no board yet. Ask the workspace owner to give you access to one."}
             </p>
+            {isOwner && onAddBoard && (
+              <div>
+                <button type="button" className="kd-btn kd-btn--primary" onClick={onAddBoard}>
+                  Set up a board
+                </button>
+              </div>
+            )}
           </section>
         ) : empty ? (
           <section className="kd-hero" aria-label="Start a conversation">

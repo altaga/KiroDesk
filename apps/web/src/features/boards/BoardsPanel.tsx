@@ -118,6 +118,7 @@ export function BoardsPanel({
   disabled,
   onSelect,
   onChanged,
+  onAddBoard,
 }: {
   boards: Board[];
   selected: string | null;
@@ -126,6 +127,8 @@ export function BoardsPanel({
   disabled: boolean;
   onSelect: (id: string) => void;
   onChanged: () => void;
+  /** Opens the full add-a-board onboarding. */
+  onAddBoard: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("");
@@ -211,7 +214,7 @@ export function BoardsPanel({
           Boards
         </h2>
         {isOwner && (
-          <button type="button" className="btn btn--subtle" onClick={openDialog}>
+          <button type="button" className="btn btn--subtle" onClick={onAddBoard}>
             Add board
           </button>
         )}

@@ -8,6 +8,10 @@ import { meterRunStream, recordUsage, usageExceeded } from "@/lib/meter";
 const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/health$/,
   /^\/api\/kiro\/status$/,
+  /^\/api\/kiro\/auth$/,
+  /^\/api\/kiro\/auth\/login$/,
+  /^\/api\/kiro\/auth\/login\/cancel$/,
+  /^\/api\/kiro\/auth\/logout$/,
   /^\/api\/kiro\/capabilities$/,
   /^\/api\/kiro\/mcp\/catalog$/,
   /^\/api\/kiro\/projects$/,
@@ -157,6 +161,11 @@ export async function proxyToEdgeApi(
 
   if (upstreamPath === "/api/kiro/projects" && request.method !== "GET" && user.role !== "owner") {
     return jsonBffError("FORBIDDEN", "Only an owner can create projects.", 403);
+  }
+
+  // The board's Kiro account pays for every run on it: only owners see it or change it.
+  if (upstreamPath.startsWith("/api/kiro/auth") && user.role !== "owner") {
+    return jsonBffError("FORBIDDEN", "Only an owner can manage the board's Kiro account.", 403);
   }
 
   // Agent definitions decide what Kiro may do unattended: only owners may change them (BFLA).
