@@ -22,6 +22,21 @@
   color: var(--ink-primary);
   overflow: hidden;
 }
+
+/* Shown while the board list loads, so neither the desk nor onboarding flashes. */
+.kd-boot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  block-size: 100dvh;
+  padding: 24px;
+  background: var(--bg-canvas);
+  color: var(--ink-secondary);
+  text-align: center;
+}
+.kd-boot-text { margin: 0; font-size: 14px; max-inline-size: 42ch; }
 .kd-app[data-sidebar="closed"] { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .kd-app[data-inspector="open"] { grid-template-columns: var(--side-w) minmax(0, 1fr) var(--inspector-w); }
 .kd-app[data-sidebar="closed"][data-inspector="open"] { grid-template-columns: 0 minmax(0, 1fr) var(--inspector-w); }

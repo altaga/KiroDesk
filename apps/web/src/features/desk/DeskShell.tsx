@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandMark } from "@/components/BrandMark";
 import type {
   ApiEnvelope,
   ApprovalRecord,
@@ -928,6 +929,25 @@ ${body}` : body;
     ],
     [boardName, project, agentName, kiroMode, mcpServers, modelId],
   );
+
+  // Until the board list arrives we do not know whether to show the desk or onboarding: show neither.
+  if (!boardsLoaded) {
+    return (
+      <div className="kd-boot" role="status" aria-live="polite">
+        <BrandMark size={44} title={null} />
+        {loadError ? (
+          <>
+            <p className="kd-boot-text">{loadError}</p>
+            <button type="button" className="kd-btn kd-btn--primary" onClick={() => void refreshCockpit()}>
+              Retry
+            </button>
+          </>
+        ) : (
+          <p className="kd-boot-text">Loading your boards…</p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="kd-app" data-sidebar={sidebarOpen ? "open" : "closed"} data-inspector={inspectorOpen ? "open" : "closed"}>
