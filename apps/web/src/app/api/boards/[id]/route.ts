@@ -30,7 +30,7 @@ export function DELETE(request: NextRequest, { params }: { params: Promise<{ id:
     if (reset.state === "offline" && !force) {
       return jsonBffError(
         "BOARD_OFFLINE",
-        "The board is offline, so it cannot be reset now. Remove it anyway and it resets itself the next time it connects.",
+        "The board is offline or not answering, so it cannot be reset now. Remove it anyway and it resets itself the next time it connects.",
         409,
       );
     }

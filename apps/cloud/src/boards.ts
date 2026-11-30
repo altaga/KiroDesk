@@ -182,6 +182,13 @@ async function remove(request: Request, ctx: Ctx): Promise<Response> {
     ctx.env.DB.prepare("DELETE FROM devices WHERE id = ?").bind(deviceId),
   ]);
   if (!result[4].meta.changes) return fail(ctx, "NOT_FOUND", "Board not found.", 404);
+  try {
+    // Hang up on the board if it is still connected: it reconnects and learns BOARD_REMOVED.
+    const relay = ctx.env.DEVICE_RELAY.get(ctx.env.DEVICE_RELAY.idFromName(deviceId));
+    await relay.fetch("https://relay.internal/disconnect", { method: "POST" });
+  } catch {
+    // The removal stands; an offline board learns it on its next connection.
+  }
   return ok(ctx, { removed: true });
 }
 

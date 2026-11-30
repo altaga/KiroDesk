@@ -65,6 +65,19 @@ export class DeviceRelay implements DurableObject {
     if (url.pathname === "/proxy" && request.method === "POST") {
       return this.handleProxy(request, requestId);
     }
+    if (url.pathname === "/disconnect" && request.method === "POST") {
+      // The owner removed this board: drop its socket so the agent reconnects and is told
+      // BOARD_REMOVED, instead of idling on a connection that can no longer carry requests.
+      for (const ws of this.ctx.getWebSockets()) {
+        try {
+          ws.close(4410, "Board removed");
+        } catch {
+          // Already closed or half-open: nothing to do.
+        }
+      }
+      this.rejectAllPending("Board removed");
+      return Response.json({ disconnected: true });
+    }
     return jsonError("NOT_FOUND", "Unknown relay endpoint.", requestId, 404);
   }
 

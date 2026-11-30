@@ -30,8 +30,8 @@ export async function removeBoardCompletely(board: { id: string; name: string })
   let res = await del(board.id, false);
   if (!res?.ok && res?.error?.code === "BOARD_OFFLINE") {
     const force = window.confirm(
-      `“${board.name}” is offline, so it cannot be reset right now.\n\n` +
-        "Remove it anyway? The next time it connects, KiroDesk refuses it and the board resets itself: it signs out of Kiro and goes back to setup mode.",
+      `“${board.name}” is offline or not answering, so it cannot be reset right now.\n\n` +
+        "Remove it anyway? The next time it connects, KiroDesk tells it that you removed it, and the board resets itself: it signs out of Kiro, deletes its Kiro data and goes back to setup mode.",
     );
     if (!force) return false;
     res = await del(board.id, true);
