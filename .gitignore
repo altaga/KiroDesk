@@ -1,6 +1,9 @@
 # Local private rules (never commit)
 PrivateRules/
 
+# Private demo recording script (board details, account names)
+demo.md
+
 # Environment variables and secrets
 .env
 .env.*
