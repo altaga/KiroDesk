@@ -157,7 +157,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("chat");
   // Bumped by "Workflows & specs" so the Board tab scrolls past the account and node cards.
-  const [focusWork, setFocusWork] = useState<number | null>(null);
+  const [focusWork, setFocusWork] = useState<{ section: "work" | "preview" | "files"; n: number } | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalTool, setApprovalTool] = useState("patch");
   const [approvalTarget, setApprovalTarget] = useState("apps/api/app/main.py");
@@ -1077,7 +1077,7 @@ ${body}` : body;
         onOpenPanel={(tab, section) => {
           setInspectorTab(tab);
           setInspectorOpen(true);
-          setFocusWork(section === "work" ? Date.now() : null);
+          setFocusWork(section ? { section, n: Date.now() } : null);
           if (window.matchMedia("(max-width: 900px)").matches) setSidebarOpen(false);
         }}
         onNewChat={handleNewChat}

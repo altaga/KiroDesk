@@ -1,0 +1,3 @@
+# Optional: the cockpit's App preview (app/edge/preview.py). Without it the route answers 503 PREVIEW_UNAVAILABLE.
+# Then run `python -m playwright install chromium` once (skip if ~/.cache/ms-playwright already has a matching build).
+playwright==1.65.1

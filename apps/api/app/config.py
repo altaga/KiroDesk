@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     kirodesk_node_name: str | None = None
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:1.5b"
+    # Loopback ports the cockpit's app preview may open (comma separated). Nothing else is reachable.
+    kirodesk_preview_ports: str = Field(default="5173", pattern=r"^\d{2,5}(,\d{2,5}){0,9}$")
 
     @field_validator("kiro_trust_tools")
     @classmethod

@@ -21,6 +21,7 @@ from app.edge.file_admin import (
 )
 from app.edge.files import list_workspace_dir, read_workspace_file
 from app.edge.monitor import get_node_metrics
+from app.edge.preview import PreviewService, allowed_ports, check_target, get_preview_service
 from app.kiro.routes import require_operator
 
 router = APIRouter(
@@ -100,6 +101,21 @@ def edge_file(
 ) -> dict[str, Any]:
     """Read a specific file inside the workspace root."""
     return _ok(request, read_workspace_file(settings.kiro_workspace_root, path))
+
+
+@router.get("/preview")
+async def edge_preview(
+    request: Request,
+    port: int = Query(ge=1024, le=65535),
+    path: str = Query(default="/", min_length=1, max_length=201),
+    width: int = Query(default=1024, ge=320, le=1440),
+    height: int = Query(default=640, ge=240, le=1000),
+    settings: Settings = Depends(get_settings),
+    service: PreviewService = Depends(get_preview_service),
+) -> dict[str, Any]:
+    """Screenshot of an app served on the board's loopback (allow-listed ports only)."""
+    url = check_target(port, path, allowed_ports(settings.kirodesk_preview_ports))
+    return _ok(request, await service.capture(url, width=width, height=height))
 
 
 @router.put("/fs/file")

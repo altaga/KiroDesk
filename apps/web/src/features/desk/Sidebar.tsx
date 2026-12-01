@@ -37,8 +37,8 @@ interface Props {
   memorySlot: ReactNode;
   mcpSlot: ReactNode;
   pendingApprovals: number;
-  /** `section: "work"` scrolls the Board tab to spec progress and workflows. */
-  onOpenPanel: (tab: "board" | "approvals" | "guide", section?: "work") => void;
+  /** `section` scrolls the Board tab to spec progress and workflows, the app preview or the files. */
+  onOpenPanel: (tab: "board" | "approvals" | "guide", section?: "work" | "preview" | "files") => void;
   onNewChat: () => void;
   onSelect: (id: string) => void;
   onTogglePin: (chat: ChatSummary) => void;
@@ -201,6 +201,14 @@ export function Sidebar(props: Props) {
               <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "work")} title="Run workflows, follow spec progress, browse .kiro files">
                 <FlowIcon />
                 <span>Workflows &amp; specs</span>
+              </button>
+              <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "preview")} title="See an app running on the board">
+                <BoardIcon />
+                <span>App preview</span>
+              </button>
+              <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "files")} title="Browse, edit and upload the board's files">
+                <BookIcon />
+                <span>Files</span>
               </button>
               <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("approvals")} title="Actions waiting for your decision">
                 <ShieldIcon />

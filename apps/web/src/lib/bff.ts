@@ -37,6 +37,7 @@ const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/api\/edge\/fs\/(file|mkdir|move|delete|download)$/,
   /^\/api\/edge\/fs\/upload\/start$/,
   /^\/api\/edge\/fs\/upload\/[a-f0-9]{32}(\/complete)?$/,
+  /^\/api\/edge\/preview$/,
 ];
 
 const MAX_BFF_BODY_BYTES = 262_144;
@@ -249,6 +250,11 @@ export async function proxyToEdgeApi(
   // Workspaces are not per user yet, so a member would be changing the owner's files.
   if (upstreamPath.startsWith("/api/edge/fs/") && user.role !== "owner") {
     return jsonBffError("FORBIDDEN", "Only an owner can manage files on the board.", 403);
+  }
+
+  // The app preview opens local apps on the board in its browser: owners only.
+  if (upstreamPath === "/api/edge/preview" && user.role !== "owner") {
+    return jsonBffError("FORBIDDEN", "Only an owner can preview apps on the board.", 403);
   }
 
   const token = process.env.KIRODESK_OPERATOR_TOKEN?.trim() || "";

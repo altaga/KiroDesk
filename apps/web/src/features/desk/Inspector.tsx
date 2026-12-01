@@ -14,6 +14,7 @@ import { CloseIcon } from "@/components/Icons";
 import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
 
 import { KiroConnect } from "../boards/KiroConnect";
+import { AppPreview } from "../files/AppPreview";
 import { FileExplorer } from "../files/FileExplorer";
 import { removeBoardCompletely } from "../boards/removeBoard";
 
@@ -51,8 +52,8 @@ export interface ApprovalForm {
 interface Props {
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
-  /** Scroll the Board tab to spec progress and workflows; a new nonce scrolls again. */
-  focusWork?: number | null;
+  /** Scroll the Board tab to a section; a new `n` scrolls again. */
+  focusWork?: { section: "work" | "preview" | "files"; n: number } | null;
   onClose: () => void;
   usage: UsageInfo | null;
   /** The board's Kiro plan balance; null for members or while it loads. */
@@ -264,11 +265,14 @@ export function Inspector(p: Props) {
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   const money = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
   const workRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const filesRef = useRef<HTMLDivElement>(null);
 
-  // "Workflows & specs" opens the Board tab, whose first screen is the account and node cards.
+  // Sidebar shortcuts open the Board tab, whose first screen is the account and node cards.
   useEffect(() => {
     if (p.focusWork == null || p.tab !== "board") return;
-    workRef.current?.scrollIntoView({ block: "start" });
+    const target = { work: workRef, preview: previewRef, files: filesRef }[p.focusWork.section];
+    target.current?.scrollIntoView({ block: "start" });
   }, [p.focusWork, p.tab]);
 
   return (
@@ -482,6 +486,16 @@ export function Inspector(p: Props) {
               )}
             </Card>
 
+            {p.isOwner && (
+              <>
+                <div ref={previewRef} aria-hidden="true" />
+                <section className="kd-card">
+                  <AppPreview key={p.explorerKey} />
+                </section>
+              </>
+            )}
+
+            <div ref={filesRef} aria-hidden="true" />
             <section className="kd-card">
               <FileExplorer key={p.explorerKey} canEdit={p.isOwner} />
             </section>
