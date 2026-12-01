@@ -38,17 +38,21 @@ export function MemoryManager({
   const [mode, setMode] = useState<Mode>("disabled");
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(false);
+  // Set when the list could not be read, so an outage never looks like an empty memory.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [form, setForm] = useState({ memory_type: "USER_PREFERENCE", scope: "global", title: "", summary: "", content: "" });
   const [busy, setBusy] = useState(false);
 
   async function load() {
     setLoading(true);
-    const res = await fetch(withProject("/api/desk/kiro/memory"), { cache: "no-store", headers: boardHeaders() });
-    const json = (await res.json().catch(() => null)) as ApiEnvelope<{ available: boolean; mode: Mode; memories: Memory[] }> | null;
+    setLoadError(null);
+    const res = await fetch(withProject("/api/desk/kiro/memory"), { cache: "no-store", headers: boardHeaders() }).catch(() => null);
+    const json = (await res?.json().catch(() => null)) as ApiEnvelope<{ available: boolean; mode: Mode; memories: Memory[] }> | null;
     setLoading(false);
     if (!json?.ok || !json.data) {
-      setNotice({ ok: false, text: json?.error?.message ?? "Could not read Kiro’s memory." });
+      setMemories([]);
+      setLoadError(json?.error?.message ?? "Could not read Kiro’s memory.");
       return;
     }
     setAvailable(json.data.available);
@@ -130,7 +134,7 @@ export function MemoryManager({
                     type="radio"
                     name="memory-mode"
                     checked={mode === m.id}
-                    disabled={!isOwner || busy}
+                    disabled={!isOwner || busy || loading || loadError !== null}
                     onChange={() => void changeMode(m.id)}
                   />
                   <strong>{m.label}</strong>
@@ -141,7 +145,17 @@ export function MemoryManager({
 
             <ul className="team-list">
               {loading && <li className="kv-label">Loading…</li>}
-              {!loading && memories.length === 0 && <li className="kv-label">Nothing remembered yet.{isOwner ? " Add one below." : ""}</li>}
+              {!loading && loadError && (
+                <li className="alert-inline kd-alert-bad" role="alert">
+                  {loadError}{" "}
+                  <button type="button" className="btn btn--subtle" onClick={() => void load()}>
+                    Retry
+                  </button>
+                </li>
+              )}
+              {!loading && !loadError && memories.length === 0 && (
+                <li className="kv-label">Nothing remembered yet.{isOwner ? " Add one below." : ""}</li>
+              )}
               {memories.map((m) => (
                 <li key={m.id} className="team-row">
                   <div>

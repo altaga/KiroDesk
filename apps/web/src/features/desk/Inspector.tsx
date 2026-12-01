@@ -9,7 +9,7 @@ import type {
   WorkspaceDirListing,
   WorkspaceFileContent,
 } from "@kiro-desk/shared";
-import { FormEvent, type ReactNode, useState } from "react";
+import { FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { CloseIcon } from "@/components/Icons";
 
@@ -52,6 +52,8 @@ export interface ApprovalForm {
 interface Props {
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
+  /** Scroll the Board tab to spec progress and workflows; a new nonce scrolls again. */
+  focusWork?: number | null;
   onClose: () => void;
   usage: UsageInfo | null;
   /** The board's Kiro plan balance; null for members or while it loads. */
@@ -267,6 +269,13 @@ export function Inspector(p: Props) {
   const limit = p.usage?.limit ?? null;
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   const money = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
+  const workRef = useRef<HTMLDivElement>(null);
+
+  // "Workflows & specs" opens the Board tab, whose first screen is the account and node cards.
+  useEffect(() => {
+    if (p.focusWork == null || p.tab !== "board") return;
+    workRef.current?.scrollIntoView({ block: "start" });
+  }, [p.focusWork, p.tab]);
 
   return (
     <aside className="kd-inspector" aria-label="Details">
@@ -322,25 +331,6 @@ export function Inspector(p: Props) {
             {p.isOwner && p.boardId && (
               <Card title="Kiro account">
                 <KiroConnect key={p.boardId} boardId={p.boardId} boardName={p.boardName} variant="panel" onChanged={p.onKiroChanged} />
-              </Card>
-            )}
-            {p.isOwner && p.boardId && (
-              <Card title="Remove board">
-                <p className="kd-empty-note">
-                  Signs {p.boardName} out of every Kiro account, deletes its Kiro data and its pairing, and puts it back in setup mode
-                  so you can add it again.
-                </p>
-                <div className="kd-wz-inline">
-                  <button
-                    type="button"
-                    className="kd-btn kd-btn--danger"
-                    onClick={async () => {
-                      if (p.boardId && (await removeBoardCompletely({ id: p.boardId, name: p.boardName }))) p.onBoardRemoved();
-                    }}
-                  >
-                    Remove {p.boardName} completely
-                  </button>
-                </div>
               </Card>
             )}
             <Card title="Node" aside={p.boardId ? p.boardName : p.metrics?.hostname}>
@@ -437,6 +427,7 @@ export function Inspector(p: Props) {
               )}
             </Card>
 
+            <div ref={workRef} aria-hidden="true" />
             {p.specProgress.length > 0 && (
               <Card title="Spec progress" aside={`${p.specProgress.reduce((n, s) => n + s.done, 0)} of ${p.specProgress.reduce((n, s) => n + s.total, 0)} tasks`}>
                 <ul className="kd-progress-list">
@@ -527,6 +518,27 @@ export function Inspector(p: Props) {
             </Card>
 
             {p.manage}
+
+            {/* Irreversible, so it sits last rather than next to the account card. */}
+            {p.isOwner && p.boardId && (
+              <Card title="Remove board">
+                <p className="kd-empty-note">
+                  Signs {p.boardName} out of every Kiro account, deletes its Kiro data and its pairing, and puts it back in setup mode
+                  so you can add it again.
+                </p>
+                <div className="kd-wz-inline">
+                  <button
+                    type="button"
+                    className="kd-btn kd-btn--danger"
+                    onClick={async () => {
+                      if (p.boardId && (await removeBoardCompletely({ id: p.boardId, name: p.boardName }))) p.onBoardRemoved();
+                    }}
+                  >
+                    Remove {p.boardName} completely
+                  </button>
+                </div>
+              </Card>
+            )}
           </>
         )}
 

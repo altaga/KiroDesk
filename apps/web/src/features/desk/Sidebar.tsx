@@ -37,7 +37,8 @@ interface Props {
   memorySlot: ReactNode;
   mcpSlot: ReactNode;
   pendingApprovals: number;
-  onOpenPanel: (tab: "board" | "approvals" | "guide") => void;
+  /** `section: "work"` scrolls the Board tab to spec progress and workflows. */
+  onOpenPanel: (tab: "board" | "approvals" | "guide", section?: "work") => void;
   onNewChat: () => void;
   onSelect: (id: string) => void;
   onTogglePin: (chat: ChatSummary) => void;
@@ -197,7 +198,7 @@ export function Sidebar(props: Props) {
           </button>
           {toolsOpen && (
             <div className="kd-nav-list">
-              <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board")} title="Run workflows, follow spec progress, browse .kiro files">
+              <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "work")} title="Run workflows, follow spec progress, browse .kiro files">
                 <FlowIcon />
                 <span>Workflows &amp; specs</span>
               </button>

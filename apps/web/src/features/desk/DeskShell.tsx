@@ -139,6 +139,8 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const sessionId = chatId ?? DEFAULT_SESSION_ID;
   const abortRef = useRef<AbortController | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
+  // `board|project` that refreshCockpit chose on its own, so the reload effect can skip it once.
+  const selfPicked = useRef<string | null>(null);
 
   const [capabilities, setCapabilities] = useState<KiroCapabilities | null>(null);
   const [agentName, setAgentName] = useState("");
@@ -163,6 +165,8 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>("chat");
+  // Bumped by "Workflows & specs" so the Board tab scrolls past the account and node cards.
+  const [focusWork, setFocusWork] = useState<number | null>(null);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [approvalTool, setApprovalTool] = useState("patch");
   const [approvalTarget, setApprovalTarget] = useState("apps/api/app/main.py");
@@ -205,9 +209,9 @@ export function DeskShell({ user }: { user: SessionUser }) {
       const pick =
         list.find((b) => b.id === boardId) ?? list.find((b) => b.id === remembered) ?? list.find((b) => b.online) ?? list[0] ?? null;
       setActiveBoard(pick?.id ?? null);
-      setBoardId(pick?.id ?? null);
 
       if (!pick) {
+        setBoardId(null);
         // No board: nothing below can be answered, and chats belong to boards. Show onboarding only.
         setStatus(null);
         setMetrics(null);
@@ -228,6 +232,7 @@ export function DeskShell({ user }: { user: SessionUser }) {
         return;
       }
 
+      let nextProject = projectId;
       const projectsRes = await bffGet<{ projects: ProjectInfo[]; can_create: boolean }>("kiro/projects");
       if (projectsRes.ok && projectsRes.data) {
         const list = projectsRes.data.projects;
@@ -240,9 +245,14 @@ export function DeskShell({ user }: { user: SessionUser }) {
           remembered = null;
         }
         const pickProject = list.find((p) => p.id === projectId) ?? list.find((p) => p.id === remembered) ?? list[0];
-        setActiveProject(pickProject?.id ?? "default");
-        setProjectId(pickProject?.id ?? "default");
+        nextProject = pickProject?.id ?? "default";
+        setActiveProject(nextProject);
       }
+      // Board and project are set together, once both are known. This load already covers them,
+      // so the effect below must not start a second, identical load when they change.
+      if (pick.id !== boardId || nextProject !== projectId) selfPicked.current = `${pick.id}|${nextProject}`;
+      setBoardId(pick.id);
+      setProjectId(nextProject);
 
       const [statusRes, treeRes, metricsRes, approvalsRes, capsRes, chatsRes, usageRes] = await Promise.all([
         bffGet<KiroStatusData>(`kiro/status?session_id=${encodeURIComponent(sessionId)}`),
@@ -271,9 +281,13 @@ export function DeskShell({ user }: { user: SessionUser }) {
     }
   }, [loadWorkspaceDir, sessionId, boardId, projectId]);
 
+  // Reload when the board or project changes, except when refreshCockpit picked them itself.
   useEffect(() => {
+    const picked = selfPicked.current;
+    selfPicked.current = null;
+    if (picked === `${boardId}|${projectId}`) return;
     void refreshCockpit();
-  }, [refreshCockpit]);
+  }, [refreshCockpit, boardId, projectId]);
 
   // On narrow screens the sidebar starts closed.
   useEffect(() => {
@@ -1096,9 +1110,10 @@ ${body}` : body;
           />
         }
         pendingApprovals={pendingApprovals}
-        onOpenPanel={(tab) => {
+        onOpenPanel={(tab, section) => {
           setInspectorTab(tab);
           setInspectorOpen(true);
+          setFocusWork(section === "work" ? Date.now() : null);
           if (window.matchMedia("(max-width: 900px)").matches) setSidebarOpen(false);
         }}
         onNewChat={handleNewChat}
@@ -1290,7 +1305,11 @@ ${body}` : body;
       {inspectorOpen && !noBoard && (
         <Inspector
           tab={inspectorTab}
-          onTab={setInspectorTab}
+          onTab={(tab) => {
+            setFocusWork(null);
+            setInspectorTab(tab);
+          }}
+          focusWork={focusWork}
           onClose={() => setInspectorOpen(false)}
           usage={usage}
           kiroBalance={kiroBalance}
