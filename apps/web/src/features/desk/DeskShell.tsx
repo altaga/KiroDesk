@@ -16,8 +16,6 @@ import type {
   KiroWorkspaceTree,
   NodeMetrics,
   RouterDecideResponseData,
-  WorkspaceDirListing,
-  WorkspaceFileContent,
 } from "@kiro-desk/shared";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -86,13 +84,6 @@ async function bffPost<T>(path: string, body: unknown): Promise<ApiEnvelope<T>> 
   });
   redirectIfSignedOut(res.status);
   return (await res.json()) as ApiEnvelope<T>;
-}
-
-function parentPath(current: string): string {
-  if (!current || current === ".") return ".";
-  const parts = current.split("/").filter(Boolean);
-  parts.pop();
-  return parts.length ? parts.join("/") : ".";
 }
 
 function toSteps(events: KiroProgressEvent[]): ActivityStep[] {
@@ -173,20 +164,6 @@ export function DeskShell({ user }: { user: SessionUser }) {
   const [approvalReason, setApprovalReason] = useState("Apply spec update");
   const [approvalNotice, setApprovalNotice] = useState<string | null>(null);
 
-  const [dirListing, setDirListing] = useState<WorkspaceDirListing | null>(null);
-  const [openedFile, setOpenedFile] = useState<WorkspaceFileContent | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-
-  const loadWorkspaceDir = useCallback(async (relPath: string) => {
-    setFileError(null);
-    const res = await bffGet<WorkspaceDirListing>(`edge/files?path=${encodeURIComponent(relPath)}`);
-    if (!res.ok || !res.data) {
-      setFileError(res.error?.message || "Unable to list workspace directory.");
-      return;
-    }
-    setDirListing(res.data);
-  }, []);
-
   const refreshCockpit = useCallback(async () => {
     setLoadError(null);
     try {
@@ -219,7 +196,6 @@ export function DeskShell({ user }: { user: SessionUser }) {
         setApprovals([]);
         setCapabilities(null);
         setProjects([]);
-        setDirListing(null);
         setChats([]);
         setChatId(null);
         setTurns([]);
@@ -273,13 +249,11 @@ export function DeskShell({ user }: { user: SessionUser }) {
       if (chatsRes.ok && chatsRes.data) setChats(chatsRes.data.chats);
       if (usageRes.ok && usageRes.data) setUsage(usageRes.data);
       setChatsLoaded(true);
-
-      await loadWorkspaceDir(".");
     } catch {
       setLoadError("Unable to reach KiroDesk. Check your connection and try again.");
       setChatsLoaded(true);
     }
-  }, [loadWorkspaceDir, sessionId, boardId, projectId]);
+  }, [sessionId, boardId, projectId]);
 
   // Reload when the board or project changes, except when refreshCockpit picked them itself.
   useEffect(() => {
@@ -370,16 +344,6 @@ export function DeskShell({ user }: { user: SessionUser }) {
   async function inspectKiroFile(relPath: string) {
     const res = await bffGet<KiroFilePayload>(`kiro/workspace/file?path=${encodeURIComponent(relPath)}`);
     if (res.ok && res.data) setSelectedKiroFile(res.data);
-  }
-
-  async function inspectWorkspaceFile(relPath: string) {
-    setFileError(null);
-    const res = await bffGet<WorkspaceFileContent>(`edge/file?path=${encodeURIComponent(relPath)}`);
-    if (!res.ok || !res.data) {
-      setFileError(res.error?.message || "File read blocked.");
-      return;
-    }
-    setOpenedFile(res.data);
   }
 
   // The board's Kiro plan balance. Reading it takes the board several seconds, so it loads on its
@@ -1331,13 +1295,7 @@ ${body}` : body;
           selectedKiroFile={selectedKiroFile}
           onInspectKiroFile={(path) => void inspectKiroFile(path)}
           onCloseKiroFile={() => setSelectedKiroFile(null)}
-          dirListing={dirListing}
-          onLoadDir={(path) => void loadWorkspaceDir(path)}
-          parentDir={parentPath(dirListing?.path ?? ".")}
-          openedFile={openedFile}
-          onOpenFile={(path) => void inspectWorkspaceFile(path)}
-          onCloseFile={() => setOpenedFile(null)}
-          fileError={fileError}
+          explorerKey={`${boardId ?? "none"}`}
           approvals={approvals}
           onDecision={(id, decision) => void handleApprovalDecision(id, decision)}
           approvalForm={{

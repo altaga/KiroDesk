@@ -34,6 +34,9 @@ const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/api\/edge\/metrics$/,
   /^\/api\/edge\/files$/,
   /^\/api\/edge\/file$/,
+  /^\/api\/edge\/fs\/(file|mkdir|move|delete|download)$/,
+  /^\/api\/edge\/fs\/upload\/start$/,
+  /^\/api\/edge\/fs\/upload\/[a-f0-9]{32}(\/complete)?$/,
 ];
 
 const MAX_BFF_BODY_BYTES = 262_144;
@@ -240,6 +243,12 @@ export async function proxyToEdgeApi(
     user.role !== "owner"
   ) {
     return jsonBffError("FORBIDDEN", "Only an owner can change memory or tool servers.", 403);
+  }
+
+  // Editing, uploading, downloading and deleting workspace files: owners only, every method (BFLA).
+  // Workspaces are not per user yet, so a member would be changing the owner's files.
+  if (upstreamPath.startsWith("/api/edge/fs/") && user.role !== "owner") {
+    return jsonBffError("FORBIDDEN", "Only an owner can manage files on the board.", 403);
   }
 
   const token = process.env.KIRODESK_OPERATOR_TOKEN?.trim() || "";

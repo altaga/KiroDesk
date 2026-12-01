@@ -28,6 +28,13 @@ _BLOCKED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"\brm\b[^;&|]*\s(-[a-zA-Z]*f|--force)\b[^;&|]*\s(-[a-zA-Z]*[rR]|--recursive)\b", re.IGNORECASE),
     ),
     ("root_recursive_delete", re.compile(r"--no-preserve-root", re.IGNORECASE)),
+    # Whole folders are deleted from the cockpit's file explorer, which refuses large or protected
+    # ones; a shell command cannot be approved to do it (for example `rm -r apps`).
+    ("bulk_delete", re.compile(r"\brm\b[^;&|]*\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)", re.IGNORECASE)),
+    ("bulk_delete", re.compile(r"\bfind\b[^;&|]*\s-delete\b", re.IGNORECASE)),
+    ("bulk_delete", re.compile(r"\bfind\b[^;&|]*-exec\s+rm\b", re.IGNORECASE)),
+    ("bulk_delete", re.compile(r"\bgit\s+clean\b[^;&|]*\s-[a-zA-Z]*d", re.IGNORECASE)),
+    ("bulk_delete", re.compile(r"\b(shutil\.rmtree|rimraf|Remove-Item\b[^;&|]*-Recurse)", re.IGNORECASE)),
     ("privilege_escalation", re.compile(r"(^|[;&|\s])sudo\b", re.IGNORECASE)),
     ("privilege_escalation", re.compile(r"(^|[;&|\s])(su|doas|pkexec)(\s|$)", re.IGNORECASE)),
     ("filesystem_format", re.compile(r"\bmkfs(\.[a-z0-9]+)?\b", re.IGNORECASE)),

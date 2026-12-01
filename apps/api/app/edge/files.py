@@ -9,12 +9,14 @@ from app.kiro.types import KiroEngineError
 
 _SENSITIVE_SEGMENTS = frozenset({".git", ".venv", "privaterules", ".env", "secrets.env", ".dev.vars"})
 _SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+# Hidden staging files of uploads and edits in progress (see file_admin.py): never listed or opened.
+UPLOAD_PART_PREFIX = ".kd-upload-"
 
 
 def _is_sensitive_parts(parts: tuple[str, ...]) -> bool:
     for part in parts:
         lowered = part.lower()
-        if lowered in _SENSITIVE_SEGMENTS or lowered.startswith(".env."):
+        if lowered in _SENSITIVE_SEGMENTS or lowered.startswith(".env.") or lowered.startswith(UPLOAD_PART_PREFIX):
             return True
     if parts:
         last = parts[-1].lower()
@@ -82,6 +84,7 @@ def list_workspace_dir(workspace_root: Path, rel_path: str = ".") -> dict[str, A
                 "path": resolved.relative_to(root).as_posix(),
                 "type": "dir" if item.is_dir() else "file",
                 "size_bytes": None if item.is_dir() else item.stat().st_size,
+                "link": item.is_symlink(),
             }
         )
 
@@ -115,8 +118,12 @@ def read_workspace_file(
             field="path",
         )
 
+    raw = target.read_bytes()
+    binary = b"\x00" in raw[:8192]
     return {
         "path": target.relative_to(root).as_posix(),
         "size_bytes": size,
-        "content": target.read_text(encoding="utf-8", errors="replace"),
+        "mtime_ns": target.stat().st_mtime_ns,
+        "binary": binary,
+        "content": "" if binary else raw.decode("utf-8", errors="replace"),
     }

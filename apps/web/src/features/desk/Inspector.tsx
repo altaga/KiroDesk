@@ -6,8 +6,6 @@ import type {
   KiroStatusData,
   KiroWorkspaceTree,
   NodeMetrics,
-  WorkspaceDirListing,
-  WorkspaceFileContent,
 } from "@kiro-desk/shared";
 import { FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -16,6 +14,7 @@ import { CloseIcon } from "@/components/Icons";
 import { type CapabilityId, CapabilityCards, Glossary } from "./Guide";
 
 import { KiroConnect } from "../boards/KiroConnect";
+import { FileExplorer } from "../files/FileExplorer";
 import { removeBoardCompletely } from "../boards/removeBoard";
 
 import type { KiroBalance, UsageInfo } from "./types";
@@ -75,13 +74,8 @@ interface Props {
   selectedKiroFile: KiroFilePayload | null;
   onInspectKiroFile: (path: string) => void;
   onCloseKiroFile: () => void;
-  dirListing: WorkspaceDirListing | null;
-  onLoadDir: (path: string) => void;
-  parentDir: string;
-  openedFile: WorkspaceFileContent | null;
-  onOpenFile: (path: string) => void;
-  onCloseFile: () => void;
-  fileError: string | null;
+  /** Remounts the file explorer (back to the workspace root) when the board changes. */
+  explorerKey: string;
   approvals: ApprovalRecord[];
   onDecision: (id: string, decision: "approved" | "rejected") => void;
   approvalForm: ApprovalForm;
@@ -488,34 +482,9 @@ export function Inspector(p: Props) {
               )}
             </Card>
 
-            <Card title="Files" aside={`/${p.dirListing?.path ?? "."}`}>
-              {p.fileError && <p className="kd-error" role="alert">{p.fileError}</p>}
-              <div className="kd-tree-group">
-                <button type="button" className="kd-link-btn" disabled={!p.dirListing || p.dirListing.path === "."} onClick={() => p.onLoadDir(p.parentDir)}>
-                  ↑ Up
-                </button>
-                <ul>
-                  {(p.dirListing?.entries ?? []).map((entry) => (
-                    <li key={entry.path}>
-                      <button type="button" onClick={() => (entry.type === "dir" ? p.onLoadDir(entry.path) : p.onOpenFile(entry.path))}>
-                        {entry.type === "dir" ? `${entry.name}/` : entry.name}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              {p.openedFile && (
-                <div className="kd-viewer">
-                  <header>
-                    <code>{p.openedFile.path}</code>
-                    <button type="button" className="kd-link-btn" onClick={p.onCloseFile}>
-                      Close
-                    </button>
-                  </header>
-                  <pre className="kd-code">{p.openedFile.content}</pre>
-                </div>
-              )}
-            </Card>
+            <section className="kd-card">
+              <FileExplorer key={p.explorerKey} canEdit={p.isOwner} />
+            </section>
 
             {p.manage}
 

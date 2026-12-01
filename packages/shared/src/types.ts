@@ -231,6 +231,8 @@ export interface WorkspaceDirListing {
 export interface WorkspaceFileContent {
   path: string;
   size_bytes: number;
+  mtime_ns?: number;
+  binary?: boolean;
   content: string;
 }
 

@@ -614,6 +614,24 @@ kbd {
 .kd-viewer { display: flex; flex-direction: column; gap: 6px; }
 .kd-viewer > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .kd-viewer code { font-size: 11.5px; color: var(--ink-muted); overflow-wrap: anywhere; }
+
+/* Workspace file explorer (features/files/FileExplorer.tsx) */
+.kd-fx-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-block-end: 8px; }
+.kd-fx-list { border-radius: var(--radius); outline: 1px dashed transparent; outline-offset: 2px; }
+.kd-fx-list[data-dragging="true"] { outline-color: var(--accent, #3b82f6); background: var(--accent-soft); }
+.kd-fx-row { display: flex; align-items: center; gap: 4px; }
+.kd-tree-group li.kd-fx-row > .kd-fx-name { flex: 1; min-inline-size: 0; display: flex; justify-content: space-between; gap: 8px; overflow: hidden; text-overflow: ellipsis; }
+.kd-tree-group li.kd-fx-row[aria-current="true"] > .kd-fx-name { background: var(--accent-soft); }
+.kd-fx-size { color: var(--ink-muted); font-size: 11px; flex-shrink: 0; }
+.kd-fx-actions { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.kd-tree-group li .kd-fx-actions button { display: inline-block; inline-size: auto; padding: 2px 6px; font-family: inherit; font-size: 11.5px; }
+.kd-fx-row:not(:hover):not(:focus-within) .kd-fx-actions { opacity: 0.35; }
+.kd-fx-danger { color: var(--danger, #f87171) !important; }
+.kd-fx-hint { margin: 6px 0 0; font-size: 11.5px; color: var(--ink-muted); }
+.kd-fx-uploads { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.kd-fx-uploads li { display: flex; justify-content: space-between; gap: 8px; color: var(--ink-secondary); }
+.kd-fx-uploads li[data-state="failed"] span:last-child { color: var(--danger, #f87171); }
+.kd-fx-editor { inline-size: 100%; min-block-size: 240px; resize: vertical; color: var(--ink-primary); box-sizing: border-box; }
 .kd-error { margin: 0; font-size: 12.5px; color: var(--ink-danger-soft); }
 
 .kd-approvals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
