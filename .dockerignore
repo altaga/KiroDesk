@@ -5,7 +5,14 @@
 .git
 .env
 **/.env
-apps/web
-apps/cloud
 .kiro/audit
 demo-app
+**/.env.*
+!**/.env.example
+**/secrets.env
+**/.dev.vars
+**/.vercel
+**/.wrangler
+**/*.tsbuildinfo
+**/*.db
+**/data

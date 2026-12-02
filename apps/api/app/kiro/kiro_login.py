@@ -166,6 +166,33 @@ USAGE_MANAGE_URL = "https://app.kiro.dev/account/usage"
 _USAGE_HEAD_RE = re.compile(r"resets on (\d{4}-\d{2}-\d{2})\s*\|\s*([A-Za-z0-9][A-Za-z0-9 +._-]{0,39})")
 _USAGE_CREDITS_RE = re.compile(r"Credits \((\d[\d,]*(?:\.\d+)?) of (\d[\d,]*(?:\.\d+)?) covered in plan\)")
 
+_BONUS_RE = re.compile(
+    r"^\s*([A-Za-z0-9][A-Za-z0-9 +._-]{0,59}):\s*(\d[\d,]*(?:\.\d+)?)/(\d[\d,]*(?:\.\d+)?) credits used"
+    r"(?:, expires in (\d{1,4}) days?)?",
+    re.MULTILINE,
+)
+MAX_BONUS_GRANTS = 10
+
+
+def parse_bonus(text: str) -> list[dict[str, Any]]:
+    """Bonus credit grants listed under "Bonus credits", e.g. `kiroween: 0.00/4000 credits used, expires in 29 days`."""
+    grants: list[dict[str, Any]] = []
+    for match in list(_BONUS_RE.finditer(text))[:MAX_BONUS_GRANTS]:
+        used = float(match.group(2).replace(",", ""))
+        limit = float(match.group(3).replace(",", ""))
+        if limit <= 0:
+            continue
+        grants.append(
+            {
+                "name": match.group(1).strip(),
+                "used": round(used, 4),
+                "limit": round(limit, 4),
+                "remaining": round(max(0.0, limit - used), 4),
+                "expires_in_days": int(match.group(4)) if match.group(4) else None,
+            }
+        )
+    return grants
+
 
 def parse_usage(text: str) -> dict[str, Any] | None:
     """Read the plan, credits and reset date from `kiro-cli chat --no-interactive /usage`.
@@ -190,6 +217,7 @@ def parse_usage(text: str) -> dict[str, Any] | None:
         "used": round(used, 4),
         "limit": round(limit, 4),
         "remaining": round(max(0.0, limit - used), 4),
+        "bonus": parse_bonus(clean),
     }
 
 

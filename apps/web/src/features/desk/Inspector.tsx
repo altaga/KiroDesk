@@ -18,7 +18,7 @@ import { AppPreview } from "../files/AppPreview";
 import { FileExplorer } from "../files/FileExplorer";
 import { removeBoardCompletely } from "../boards/removeBoard";
 
-import type { KiroBalance, UsageInfo } from "./types";
+import { creditTotals, type KiroBalance, type UsageInfo } from "./types";
 
 export type InspectorTab = "chat" | "board" | "approvals" | "guide";
 
@@ -206,7 +206,8 @@ function KiroPlanCard({ balance, canChange, onChangeAccount }: { balance: KiroBa
       </Card>
     );
   }
-  const leftPct = Math.max(0, Math.min(100, (balance.remaining / balance.limit) * 100));
+  const total = creditTotals(balance);
+  const leftPct = Math.max(0, Math.min(100, (total.remaining / total.limit) * 100));
   const fmt = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
   return (
     <Card title="Kiro plan" aside={balance.plan ?? undefined}>
@@ -214,7 +215,15 @@ function KiroPlanCard({ balance, canChange, onChangeAccount }: { balance: KiroBa
         <span style={{ inlineSize: `${leftPct}%` }} />
       </div>
       <dl>
-        <Row label="Credits left" value={`${fmt(balance.remaining)} of ${balance.limit}`} />
+        <Row label="Credits left" value={`${fmt(total.remaining)} of ${total.limit}`} />
+        <Row label="Plan credits" value={`${fmt(balance.remaining)} of ${balance.limit}`} />
+        {(balance.bonus ?? []).map((grant) => (
+          <Row
+            key={grant.name}
+            label={`Bonus ${grant.name}`}
+            value={`${fmt(grant.remaining)} of ${grant.limit}${grant.expires_in_days == null ? "" : `, ${grant.expires_in_days} days left`}`}
+          />
+        ))}
         <Row label="Used this period" value={fmt(balance.used ?? 0)} />
         {balance.resets_on && <Row label="Resets on" value={balance.resets_on} />}
       </dl>

@@ -30,6 +30,10 @@ RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin kirodesk \
     && chown kirodesk:kirodesk /workspace /data
 
 COPY --chown=kirodesk:kirodesk .kiro /workspace/.kiro
+# The project itself, so Kiro can read and explain it with its read-only tools.
+COPY --chown=kirodesk:kirodesk README.md LICENSE AGENTS.md package.json /workspace/
+COPY --chown=kirodesk:kirodesk docs /workspace/docs
+COPY --chown=kirodesk:kirodesk apps /workspace/apps
 COPY --chown=kirodesk:kirodesk apps/api/app /opt/kirodesk/api/app
 COPY --chown=kirodesk:kirodesk apps/board-agent /opt/kirodesk/board-agent
 COPY --chown=kirodesk:kirodesk apps/board-node/entrypoint.sh /usr/local/bin/kirodesk-entrypoint.sh

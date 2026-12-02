@@ -63,12 +63,13 @@ def test_parse_real_output() -> None:
         "used": 0.04,
         "limit": 50.0,
         "remaining": 49.96,
+        "bonus": [],
     }
 
 
 def test_parse_handles_colour_codes_thousands_and_overuse() -> None:
     text = "\x1b[1mEstimated Usage | resets on 2027-01-01 | KIRO PRO+\x1b[0m\nCredits (2,100.5 of 2,000 covered in plan), 105%\n"
-    assert parse_usage(text) == {"plan": "KIRO PRO+", "resets_on": "2027-01-01", "used": 2100.5, "limit": 2000.0, "remaining": 0.0}
+    assert parse_usage(text) == {"plan": "KIRO PRO+", "resets_on": "2027-01-01", "used": 2100.5, "limit": 2000.0, "remaining": 0.0, "bonus": []}
 
 
 @pytest.mark.parametrize("text", ["", "Hello! How can I help?", "Credits (abc of 50 covered in plan)", "Credits (1 of 0 covered in plan)"])
@@ -128,3 +129,18 @@ def test_usage_route_requires_operator(tmp_path: Path, monkeypatch: pytest.Monke
     assert res.status_code == 200
     usage = res.json()["data"]["usage"]
     assert usage["available"] is True and usage["remaining"] == 49.96 and usage["limit"] == 50.0
+
+
+def test_bonus_credit_grants_are_read() -> None:
+    text = (
+        "Estimated Usage | resets on 2027-01-01 | KIRO FREE\n"
+        "Bonus credits\n"
+        "kiroween2-6: 12.50/4000 credits used, expires in 29 days\n"
+        "Credits (0.00 of 50 covered in plan), 0.0%\n"
+    )
+    parsed = parse_usage(text)
+    assert parsed is not None
+    assert parsed["bonus"] == [
+        {"name": "kiroween2-6", "used": 12.5, "limit": 4000.0, "remaining": 3987.5, "expires_in_days": 29}
+    ]
+    assert parsed["limit"] == 50.0

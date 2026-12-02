@@ -42,6 +42,8 @@ export interface KiroBalance {
   used?: number;
   limit?: number;
   remaining?: number;
+  /** Extra grants on top of the plan (promotions), each with its own expiry. */
+  bonus?: Array<{ name: string; used: number; limit: number; remaining: number; expires_in_days: number | null }>;
   manage_url: string;
   checked_at: number;
 }
@@ -53,3 +55,11 @@ export const ENGINE_CHOICES: Array<{ value: ModeSelection; label: string; tag: s
   { value: "local", label: "Local", tag: "0 CR", hint: "On-board model, zero credits." },
   { value: "kiro_cli", label: "Kiro", tag: "CLI", hint: "Full agent, specs & MCP tools." },
 ];
+
+/** Plan plus bonus credits: what the board's account can still spend. */
+export function creditTotals(balance: KiroBalance): { limit: number; remaining: number } {
+  return (balance.bonus ?? []).reduce(
+    (sum, grant) => ({ limit: sum.limit + grant.limit, remaining: sum.remaining + grant.remaining }),
+    { limit: balance.limit ?? 0, remaining: balance.remaining ?? 0 },
+  );
+}

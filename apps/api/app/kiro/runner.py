@@ -134,6 +134,12 @@ def build_kiro_argv(
     return argv
 
 
+NO_SHELL_HINT = (
+    "(The shell is switched off on this board: do not run any command. "
+    "Read, list and search files with your read, glob and grep tools only.)"
+)
+
+
 def build_child_env(api_key: str | None = None) -> dict[str, str]:
     """Create a minimal sanitized subprocess environment stripping unrelated secrets."""
     env = {key: os.environ[key] for key in _ALLOWED_ENV_KEYS if key in os.environ}
@@ -593,6 +599,9 @@ class KiroRunner:
                 )
             detail = f" Inputs: {request.workflow_input.strip()}." if request.workflow_input and request.workflow_input.strip() else ""
             prompt = f"Run the workflow {request.workflow}.{detail}"
+        if not self._settings.kiro_allow_shell_approval:
+            # A shell request could only end in a refused approval, so say it up front.
+            prompt = f"{prompt}\n\n{NO_SHELL_HINT}"
         language = self._settings.kirodesk_response_language.strip()
         if language:
             prompt = f"{prompt}\n\n(Respond in {language}.)"

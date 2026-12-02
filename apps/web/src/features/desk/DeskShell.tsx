@@ -37,7 +37,7 @@ import { type CrewMember, type CrewState, streamAgent, synthesisPrompt } from ".
 import { type BoardFact, Conversation } from "./Conversation";
 import { Inspector, type InspectorTab, type WorkflowDetail, type WorkflowRun } from "./Inspector";
 import { Sidebar } from "./Sidebar";
-import type { ActivityStep, ChatSummary, KiroBalance, ModeSelection, SavedTurn, UsageInfo } from "./types";
+import { type ActivityStep, type ChatSummary, creditTotals, type KiroBalance, type ModeSelection, type SavedTurn, type UsageInfo } from "./types";
 
 const DEFAULT_SESSION_ID = "desk-draft";
 const COCKPIT_HEADER = { "X-Requested-With": "KiroDesk-Cockpit" };
@@ -1124,19 +1124,19 @@ ${body}` : body;
                 <button
                   type="button"
                   className="kd-top-meter kd-top-meter--btn"
-                  title={`${kiroBalance.plan ?? "Kiro"} plan on ${boardName}: ${fmtCredits(kiroBalance.used ?? 0)} of ${kiroBalance.limit} credits used${kiroBalance.resets_on ? `, resets on ${kiroBalance.resets_on}` : ""}. Open usage details.`}
-                  aria-label={`Kiro credits left: ${fmtCredits(kiroBalance.remaining)} of ${kiroBalance.limit}`}
+                  title={`${kiroBalance.plan ?? "Kiro"} plan on ${boardName}: ${fmtCredits(creditTotals(kiroBalance).remaining)} of ${creditTotals(kiroBalance).limit} credits left, bonus included${kiroBalance.resets_on ? `, resets on ${kiroBalance.resets_on}` : ""}. Open usage details.`}
+                  aria-label={`Kiro credits left: ${fmtCredits(creditTotals(kiroBalance).remaining)} of ${creditTotals(kiroBalance).limit}`}
                   onClick={() => {
                     setInspectorTab("chat");
                     setInspectorOpen(true);
                   }}
                 >
                   <span className="kd-top-meter-value">
-                    {fmtCredits(kiroBalance.remaining)} / {kiroBalance.limit}
+                    {fmtCredits(creditTotals(kiroBalance).remaining)} / {creditTotals(kiroBalance).limit}
                   </span>
                   <span className="kd-top-meter-unit">credits left</span>
                   <span className="kd-top-meter-bar" aria-hidden="true">
-                    <span style={{ inlineSize: `${Math.min(100, (kiroBalance.remaining / kiroBalance.limit) * 100)}%` }} />
+                    <span style={{ inlineSize: `${Math.min(100, (creditTotals(kiroBalance).remaining / creditTotals(kiroBalance).limit) * 100)}%` }} />
                   </span>
                 </button>
               ) : (
