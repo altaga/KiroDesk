@@ -20,6 +20,14 @@ from typing import Any, Iterator
 
 DENIED_COMMANDS = [
     (r"\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\b", "recursive force delete"),
+    # Same rule as apps/api/app/chat/guardrails.py (bulk_delete): whole folders are never deleted from a run.
+    (r"\brm\b[^;&|]*\s(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)", "recursive delete"),
+    (r"--no-preserve-root", "recursive delete"),
+    (r"\bfind\b[^;&|]*\s-delete\b", "recursive delete"),
+    (r"\bfind\b[^;&|]*-exec\s+rm\b", "recursive delete"),
+    (r"\bgit\s+clean\b[^;&|]*\s-[a-zA-Z]*d", "recursive delete"),
+    (r"\b(shutil\.rmtree|rimraf|Remove-Item\b[^;&|]*-Recurse)", "recursive delete"),
+    (r"(^|[;&|\s])(su|doas|pkexec)(\s|$)", "privilege escalation"),
     (r"\bsudo\b", "privilege escalation"),
     (r"\b(mkfs|fdisk|parted|wipefs)\b", "disk partitioning or formatting"),
     (r"\bdd\s+[^|;]*\bof=/dev/", "raw write to a block device"),
@@ -66,11 +74,13 @@ def walk(node: Any, key: str = "") -> Iterator[tuple[str, str]]:
 def main() -> int:
     raw = sys.stdin.read()
     if not raw.strip():
-        return 0
+        return 0  # nothing to judge; the permission rules still apply
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        return 0
+        # A payload we cannot read could hide a dangerous call: fail closed.
+        print("KiroDesk guard could not read this tool call, so it was blocked.", file=sys.stderr)
+        return 2
 
     for key, value in walk(payload):
         if key in COMMAND_KEYS:

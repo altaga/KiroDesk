@@ -994,6 +994,7 @@ ${body}` : body;
         boardLabel={boardName}
         projectLabel={project?.name ?? "Main workspace"}
         online={online}
+        isOwner={user.role === "owner"}
         boardsSlot={
           <BoardsPanel
             boards={boards}

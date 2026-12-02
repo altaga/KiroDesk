@@ -37,6 +37,8 @@ interface Props {
   memorySlot: ReactNode;
   mcpSlot: ReactNode;
   pendingApprovals: number;
+  /** App preview is owner-only; members do not see its shortcut. */
+  isOwner: boolean;
   /** `section` scrolls the Board tab to spec progress and workflows, the app preview or the files. */
   onOpenPanel: (tab: "board" | "approvals" | "guide", section?: "work" | "preview" | "files") => void;
   onNewChat: () => void;
@@ -202,10 +204,12 @@ export function Sidebar(props: Props) {
                 <FlowIcon />
                 <span>Workflows &amp; specs</span>
               </button>
-              <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "preview")} title="See an app running on the board">
-                <BoardIcon />
-                <span>App preview</span>
-              </button>
+              {props.isOwner && (
+                <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "preview")} title="See an app running on the board">
+                  <BoardIcon />
+                  <span>App preview</span>
+                </button>
+              )}
               <button type="button" className="kd-nav-btn" onClick={() => props.onOpenPanel("board", "files")} title="Browse, edit and upload the board's files">
                 <BookIcon />
                 <span>Files</span>
