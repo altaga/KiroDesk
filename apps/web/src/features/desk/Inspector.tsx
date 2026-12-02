@@ -315,7 +315,14 @@ export function Inspector(p: Props) {
                 <Row label="This chat" value={`${money(p.chatCredits)} cr`} />
                 <Row label="Saved by routing" value={`${p.creditsSaved} cr`} />
                 <Row label="Engine" value={p.status?.mode ?? "unknown"} />
-                <Row label="Runs left in this chat" value={`${p.status?.session?.remaining ?? p.status?.max_runs_per_session ?? 0} of ${p.status?.max_runs_per_session ?? 0}`} />
+                <Row
+                  label="Runs in this chat"
+                  value={
+                    p.status?.max_runs_per_session
+                      ? `${p.status.session?.remaining ?? p.status.max_runs_per_session} of ${p.status.max_runs_per_session} left`
+                      : `${p.status?.session?.used ?? 0} (no limit)`
+                  }
+                />
               </dl>
             </Card>
             <Card title="Context">

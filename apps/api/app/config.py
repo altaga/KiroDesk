@@ -26,9 +26,11 @@ class Settings(BaseSettings):
     )
 
     kiro_engine_mode: EngineMode = EngineMode.LOCAL
-    kiro_max_runs_per_session: int = Field(default=3, ge=1, le=50)
+    # Optional run caps. 0 (the default) means no cap, like Kiro itself: the only limit is the credits
+    # of the Kiro account signed in on the board, which kiro-cli enforces.
+    kiro_max_runs_per_session: int = Field(default=0, ge=0, le=1000)
     # Live kiro_cli runs per account per UTC day, whatever session ids it uses. Persisted on disk.
-    kiro_max_runs_per_day: int = Field(default=30, ge=1, le=1000)
+    kiro_max_runs_per_day: int = Field(default=0, ge=0, le=100000)
     # Refuse kiro_cli runs in a workspace that lacks the KiroDesk PreToolUse guard hook.
     kiro_require_guard_hooks: bool = True
     kiro_engine: Literal["v2", "v3"] = "v3"
@@ -49,6 +51,8 @@ class Settings(BaseSettings):
     kirodesk_db_path: Path = Path("data/kirodesk.db")
     kirodesk_operator_token: SecretStr | None = None
     kirodesk_node_name: str | None = None
+    # "auto": on-board (Ollama) inference only when the board has a GPU; "on"/"off" force it.
+    kirodesk_local_inference: Literal["auto", "on", "off"] = "auto"
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:1.5b"
     # Loopback ports the cockpit's app preview may open (comma separated). Nothing else is reachable.
@@ -70,6 +74,15 @@ class Settings(BaseSettings):
                     f"Tool {tool!r} can change the board; it is approved per action, never trusted by default."
                 )
         return ",".join(tools)
+
+    @property
+    def local_inference_enabled(self) -> bool:
+        """Whether turns may be routed to the on-board model."""
+        if self.kirodesk_local_inference == "auto":
+            from app.edge.gpu import board_has_gpu
+
+            return board_has_gpu()
+        return self.kirodesk_local_inference == "on"
 
     def trust_tools_list(self) -> list[str]:
         """Return the normalized read-only tool allowlist."""

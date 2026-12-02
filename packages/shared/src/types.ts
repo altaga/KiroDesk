@@ -123,7 +123,8 @@ export interface KiroStatusData {
   session?: {
     session_id: string;
     used: number;
-    remaining: number;
+    /** null when no run cap is configured (the default, like Kiro). */
+    remaining: number | null;
   };
 }
 

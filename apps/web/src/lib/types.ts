@@ -116,6 +116,8 @@ export interface KiroCapabilities {
 
 export interface KiroStatusData {
   mode: EngineMode;
+  /** False on a board with no on-board model: the Local engine is not offered. */
+  local_inference?: boolean;
   max_runs_per_session: number;
   trust_tools: string[];
   binary_available: boolean;
@@ -123,7 +125,8 @@ export interface KiroStatusData {
   session?: {
     session_id: string;
     used: number;
-    remaining: number;
+    /** null when no run cap is configured (the default, like Kiro). */
+    remaining: number | null;
   };
 }
 

@@ -32,7 +32,9 @@ def _today() -> str:
 
 
 class SessionRunGuard:
-    """Caps live kiro_cli runs per session and per account per day.
+    """Counts live kiro_cli runs and, only if caps are configured, limits them per session and per
+    account per day. A cap of 0 (or None) means no limit, which is how Kiro itself works: the only
+    limit is the Kiro account's credits. The test-mode lock always applies.
 
     With `state_path`, counts are saved to disk after every run, so restarting the edge API does
     not reset them, and rotating session ids does not get around the daily account cap.
@@ -40,17 +42,15 @@ class SessionRunGuard:
 
     def __init__(
         self,
-        max_runs_per_session: int,
+        max_runs_per_session: int | None = 0,
         *,
         max_runs_per_day: int | None = None,
         state_path: Path | None = None,
     ) -> None:
-        if max_runs_per_session < 1:
-            raise ValueError("max_runs_per_session must be at least 1.")
-        if max_runs_per_day is not None and max_runs_per_day < 1:
-            raise ValueError("max_runs_per_day must be at least 1.")
-        self._max_runs = max_runs_per_session
-        self._max_day = max_runs_per_day
+        if (max_runs_per_session or 0) < 0 or (max_runs_per_day or 0) < 0:
+            raise ValueError("Run caps cannot be negative (use 0 for no limit).")
+        self._max_runs = max_runs_per_session or None
+        self._max_day = max_runs_per_day or None
         self._state_path = state_path
         self._counts: dict[str, int] = {}
         self._daily: dict[str, int] = {}
@@ -59,21 +59,23 @@ class SessionRunGuard:
 
     @property
     def max_runs_per_session(self) -> int:
-        """Return configured maximum live kiro_cli runs per session."""
-        return self._max_runs
+        """Configured maximum live kiro_cli runs per session; 0 means no limit."""
+        return self._max_runs or 0
 
     def used(self, session_id: str) -> int:
         """Return number of live runs recorded for the given session."""
         with self._lock:
             return self._counts.get(session_id, 0)
 
-    def remaining(self, session_id: str) -> int:
-        """Return remaining live runs allowed for the given session."""
+    def remaining(self, session_id: str) -> int | None:
+        """Remaining live runs for the session, or None when no cap applies."""
         with self._lock:
-            left = self._max_runs - self._counts.get(session_id, 0)
+            limits: list[int] = []
+            if self._max_runs is not None:
+                limits.append(self._max_runs - self._counts.get(session_id, 0))
             if self._max_day is not None:
-                left = min(left, self._max_day - self._daily.get(self._day_key(session_id), 0))
-            return max(0, left)
+                limits.append(self._max_day - self._daily.get(self._day_key(session_id), 0))
+            return max(0, min(limits)) if limits else None
 
     def acquire(
         self,
@@ -95,7 +97,7 @@ class SessionRunGuard:
 
         with self._lock:
             current = self._counts.get(session_id, 0)
-            if current >= self._max_runs:
+            if self._max_runs is not None and current >= self._max_runs:
                 raise KiroEngineError(
                     code="KIRO_RUN_LIMIT_REACHED",
                     message=(
@@ -128,7 +130,7 @@ class SessionRunGuard:
         try:
             data = json.loads(self._state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return  # A damaged file starts the counts again; the credit limit still applies.
+            return  # A damaged file starts the counts again; the Kiro plan's credits still apply.
         sessions = data.get("sessions") if isinstance(data, dict) else None
         daily = data.get("daily") if isinstance(data, dict) else None
         if isinstance(sessions, dict):
@@ -156,4 +158,4 @@ class SessionRunGuard:
             tmp.write_text(json.dumps({"sessions": self._counts, "daily": self._daily}), encoding="utf-8")
             os.replace(tmp, self._state_path)
         except OSError:
-            pass  # Counting still works in memory; the monthly credit limit is enforced in the cloud.
+            pass  # Counting still works in memory; the Kiro plan's credits still apply.
