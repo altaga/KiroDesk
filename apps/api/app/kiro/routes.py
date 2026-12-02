@@ -132,6 +132,7 @@ def kiro_status(
     """Return active engine mode, tool policy, binary presence, and session budget."""
     data: dict[str, Any] = {
         "mode": settings.kiro_engine_mode.value,
+        "local_inference": settings.local_inference_enabled,
         "max_runs_per_session": guard.max_runs_per_session,
         "trust_tools": settings.trust_tools_list(),
         "binary_available": bool(shutil.which(settings.kiro_cli_bin)),

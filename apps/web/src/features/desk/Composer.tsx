@@ -18,6 +18,7 @@ interface Props {
   locked: boolean; // session already started: agent, workflow and MCP are fixed
   capabilities: KiroCapabilities | null;
   engine: ModeSelection;
+  localInference: boolean;
   onEngine: (value: ModeSelection) => void;
   agent: string;
   onAgent: (value: string) => void;
@@ -67,7 +68,8 @@ export function Composer(props: Props) {
   }, [menu]);
 
   const kiroForced = Boolean(props.agent) || props.workflow === "spec" || props.mcpServers.length > 0 || props.resumable;
-  const engineLabel = kiroForced ? "Kiro" : (ENGINE_CHOICES.find((c) => c.value === props.engine)?.label ?? "Auto");
+  const engineChoices = props.localInference ? ENGINE_CHOICES : ENGINE_CHOICES.filter((c) => c.value === "kiro_cli");
+  const engineLabel = kiroForced || !props.localInference ? "Kiro" : (ENGINE_CHOICES.find((c) => c.value === props.engine)?.label ?? "Auto");
   const modelName = props.model || "default model";
   const toolsCount = (props.consult.length > 1 ? 1 : 0) + (props.agent ? 1 : 0) + (props.workflow === "spec" ? 1 : 0) + props.mcpServers.length;
 
@@ -251,7 +253,7 @@ export function Composer(props: Props) {
             </button>
             {menu === "engine" && (
               <div className="kd-popover kd-engines" role="menu" aria-label="Engine">
-                {ENGINE_CHOICES.map((choice) => (
+                {engineChoices.map((choice) => (
                   <button
                     key={choice.value}
                     type="button"

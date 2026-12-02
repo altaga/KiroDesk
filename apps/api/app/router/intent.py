@@ -41,6 +41,7 @@ def classify_intent(
     *,
     mode_override: EngineMode | None = None,
     default_mode: EngineMode = EngineMode.LOCAL,
+    local_inference: bool = True,
 ) -> RouteDecision:
     """Select the cheapest capable mode while respecting explicit operator overrides."""
     if mode_override is not None:
@@ -69,7 +70,12 @@ def classify_intent(
         reason = "Medium general query routed locally to conserve Kiro credits."
         saved = 1
 
-    if default_mode == EngineMode.LOCAL:
+    if not local_inference:
+        recommended = EngineMode.KIRO_CLI
+        reason = "This board has no on-board model; every turn runs on Kiro."
+        saved = 0
+        target = EngineMode.KIRO_CLI
+    elif default_mode == EngineMode.LOCAL:
         target = EngineMode.LOCAL
     else:
         target = recommended

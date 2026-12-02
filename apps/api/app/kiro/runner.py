@@ -296,6 +296,15 @@ class KiroRunner:
     def resolve_mode(self, request: KiroRunRequest) -> EngineMode:
         """Effective engine mode: the board's mode is the ceiling, a client may only step down to local."""
         board_mode = self._settings.kiro_engine_mode
+        if not self._settings.local_inference_enabled:
+            if board_mode != EngineMode.KIRO_CLI or request.mode_override == EngineMode.LOCAL:
+                raise KiroEngineError(
+                    code="LOCAL_INFERENCE_DISABLED",
+                    message="This board has no on-board model. Use Kiro (KIRO_ENGINE_MODE=kiro_cli).",
+                    status_code=403,
+                    field="mode_override",
+                )
+            return EngineMode.KIRO_CLI
         if request.mode_override == EngineMode.LOCAL:
             return EngineMode.LOCAL
         if request.mode_override == EngineMode.KIRO_CLI and board_mode != EngineMode.KIRO_CLI:

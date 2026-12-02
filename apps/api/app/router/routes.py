@@ -51,6 +51,7 @@ def decide_route(
         body.prompt,
         mode_override=body.mode_override,
         default_mode=settings.kiro_engine_mode,
+        local_inference=settings.local_inference_enabled,
     )
     raw_history = [item.model_dump() for item in body.history]
     compressed_history, chars_saved = compress_history(
