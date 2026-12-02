@@ -223,8 +223,20 @@ export async function proxyToEdgeApi(
   }
 
   // The board's Kiro account pays for every run on it: only owners see it or change it.
+  // Members may see whether the board has a Kiro account and connect one when it has none: the board
+  // itself refuses a sign-in while an account is connected unless `replace` is set, which members
+  // cannot send. Replacing, signing out and resetting stay owner-only.
   if (upstreamPath.startsWith("/api/kiro/auth") && user.role !== "owner") {
-    return jsonBffError("FORBIDDEN", "Only an owner can manage the board's Kiro account.", 403);
+    const method = request.method.toUpperCase();
+    const memberRead = method === "GET" && (upstreamPath === "/api/kiro/auth" || upstreamPath === "/api/kiro/auth/usage");
+    let memberConnect = method === "POST" && upstreamPath === "/api/kiro/auth/login/cancel";
+    if (method === "POST" && upstreamPath === "/api/kiro/auth/login") {
+      const body = (await request.clone().json().catch(() => null)) as { replace?: unknown } | null;
+      memberConnect = Boolean(body) && body?.replace !== true;
+    }
+    if (!memberRead && !memberConnect) {
+      return jsonBffError("FORBIDDEN", "Only an owner can manage the board's Kiro account.", 403);
+    }
   }
 
   // Agent definitions decide what Kiro may do unattended: only owners may change them (BFLA).
