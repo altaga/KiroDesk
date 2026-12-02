@@ -22,6 +22,7 @@ from app.kiro.types import KiroEngineError
 MAX_ERRORS = 10
 CAPTURE_TIMEOUT_SECONDS = 25
 _PATH = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]{0,200}$")
+_PRINTF = re.compile(r"%[oOsdifc](?=\s|$)")
 
 
 def allowed_ports(raw: str) -> frozenset[int]:
@@ -84,7 +85,9 @@ class PreviewService:
 
             def note(text: str) -> None:
                 if len(errors) < MAX_ERRORS:
-                    errors.append(" ".join(text.split())[:300])
+                    # React logs through printf-style templates ("%o %s %s TypeError: ..."): drop the placeholders.
+                    cleaned = _PRINTF.sub("", text)
+                    errors.append(" ".join(cleaned.split())[:300])
 
             page.on("console", lambda msg: note(msg.text) if msg.type == "error" else None)
             page.on("pageerror", lambda exc: note(str(exc)))

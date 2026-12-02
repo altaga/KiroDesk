@@ -264,15 +264,19 @@ export function Inspector(p: Props) {
   const limit = p.usage?.limit ?? null;
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   const money = (n: number) => (n >= 1 ? n.toFixed(2) : n.toFixed(3));
+  const bodyRef = useRef<HTMLDivElement>(null);
   const workRef = useRef<HTMLDivElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const filesRef = useRef<HTMLDivElement>(null);
 
   // Sidebar shortcuts open the Board tab, whose first screen is the account and node cards.
+  // Scroll only the panel body: scrollIntoView would also scroll the page and shift the layout.
   useEffect(() => {
     if (p.focusWork == null || p.tab !== "board") return;
-    const target = { work: workRef, preview: previewRef, files: filesRef }[p.focusWork.section];
-    target.current?.scrollIntoView({ block: "start" });
+    const box = bodyRef.current;
+    const target = { work: workRef, preview: previewRef, files: filesRef }[p.focusWork.section].current;
+    if (!box || !target) return;
+    box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
   }, [p.focusWork, p.tab]);
 
   return (
@@ -295,7 +299,7 @@ export function Inspector(p: Props) {
         </button>
       </div>
 
-      <div className="kd-inspector-body" role="tabpanel">
+      <div className="kd-inspector-body" role="tabpanel" ref={bodyRef}>
         {p.tab === "chat" && (
           <>
             {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} onChangeAccount={() => p.onTab("board")} />}
