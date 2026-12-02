@@ -2,6 +2,7 @@
 
 import { BrandMark } from "@/components/BrandMark";
 import { BoardWizard } from "@/features/boards/BoardWizard";
+import { KiroSignInBanner } from "@/features/boards/KiroSignInBanner";
 import type {
   ApiEnvelope,
   ApprovalRecord,
@@ -347,15 +348,14 @@ export function DeskShell({ user }: { user: SessionUser }) {
   }
 
   // The board's Kiro plan balance. Reading it takes the board several seconds, so it loads on its
-  // own and never holds up the cockpit. Only owners may see the board's Kiro account.
+  // own and never holds up the cockpit. Members may read it too; only owners can change the account.
   const isOwner = user.role === "owner";
   const loadKiroBalance = useCallback(
     async (refresh = false) => {
-      if (!isOwner) return;
       const res = await bffGet<{ usage: KiroBalance }>(`kiro/auth/usage${refresh ? "?refresh=true" : ""}`).catch(() => null);
       setKiroBalance(res?.ok && res.data ? res.data.usage : null);
     },
-    [isOwner],
+    [],
   );
 
   useEffect(() => {
@@ -435,7 +435,7 @@ ${body}` : body;
     if (!opts.skipUser && !opts.retry) setTurns((prev) => [...prev, { role: "user", content: trimmed }]);
 
     const kiroOptions = Boolean(opts.workflow) || Boolean(runAgent) || kiroMode === "spec" || mcpServers.length > 0 || Boolean(opts.resumeId);
-    const modeOverride: EngineMode | null = kiroOptions ? "kiro_cli" : modeSelection === "auto" ? null : (modeSelection as EngineMode);
+    const modeOverride: EngineMode | null = kiroOptions || status?.local_inference === false ? "kiro_cli" : modeSelection === "auto" ? null : (modeSelection as EngineMode);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -1211,6 +1211,10 @@ ${body}` : body;
             </div>
           )}
 
+          {!noBoard && boardId && online && (
+            <KiroSignInBanner key={boardId} boardId={boardId} boardName={boardName} onChanged={() => void loadKiroBalance(true)} />
+          )}
+
           <Conversation
             turns={turns}
             events={events}
@@ -1248,6 +1252,7 @@ ${body}` : body;
             locked={Boolean(kiroSessionId)}
             capabilities={capabilities}
             engine={modeSelection}
+            localInference={status?.local_inference !== false}
             onEngine={setModeSelection}
             agent={agentName}
             consult={consultAgents}

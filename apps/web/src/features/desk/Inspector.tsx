@@ -56,7 +56,7 @@ interface Props {
   focusWork?: { section: "work" | "preview" | "files"; n: number } | null;
   onClose: () => void;
   usage: UsageInfo | null;
-  /** The board's Kiro plan balance; null for members or while it loads. */
+  /** The board's Kiro plan balance; null while it loads. */
   kiroBalance: KiroBalance | null;
   /** The selected board, for its Kiro account card (owners only). */
   boardId: string | null;
@@ -185,12 +185,14 @@ const BALANCE_UNAVAILABLE: Record<NonNullable<KiroBalance["reason"]>, string> = 
   unreadable: "This kiro-cli version reports usage in a format KiroDesk does not read yet.",
 };
 
-function KiroPlanCard({ balance, onChangeAccount }: { balance: KiroBalance; onChangeAccount: () => void }) {
+function KiroPlanCard({ balance, canChange, onChangeAccount }: { balance: KiroBalance; canChange: boolean; onChangeAccount: () => void }) {
   const manage = (
     <div className="kd-wz-inline">
-      <button type="button" className="kd-link-btn" onClick={onChangeAccount}>
-        {balance.reason === "signed_out" ? "Connect Kiro" : "Change Kiro account"}
-      </button>
+      {(canChange || balance.reason === "signed_out") && (
+        <button type="button" className="kd-link-btn" onClick={onChangeAccount}>
+          {balance.reason === "signed_out" ? "Connect Kiro" : "Change Kiro account"}
+        </button>
+      )}
       <a className="kd-link-btn" href={balance.manage_url} target="_blank" rel="noopener noreferrer">
         Manage plan on kiro.dev
       </a>
@@ -302,7 +304,7 @@ export function Inspector(p: Props) {
       <div className="kd-inspector-body" role="tabpanel" ref={bodyRef}>
         {p.tab === "chat" && (
           <>
-            {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} onChangeAccount={() => p.onTab("board")} />}
+            {p.kiroBalance && <KiroPlanCard balance={p.kiroBalance} canChange={p.isOwner} onChangeAccount={() => p.onTab("board")} />}
             <Card title="Usage" aside={limit ? `${money(used)} of ${limit} cr` : `${money(used)} cr this month`}>
               {limit ? (
                 <div className="kd-meter" role="img" aria-label={`${pct.toFixed(0)}% of the monthly allowance used`}>
