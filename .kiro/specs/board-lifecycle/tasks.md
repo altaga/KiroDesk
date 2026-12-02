@@ -1,0 +1,35 @@
+# Board lifecycle: tasks
+
+## Done (verified in code)
+
+- [x] 1. Agent setup mode: `SetupServer` on the USB link and loopback, CORS allow-list, body read before reject, name rules (R1, R2)
+- [x] 2. Agent announce loop and label `<model> · <tag>` (R3.1 to R3.4, R3.8)
+- [x] 3. Worker `pair/start` and `pair/poll` with rate limit, poll-token hash and one-time token delivery; migration 0008 (R3.5 to R3.7, R5.4)
+- [x] 4. Network discovery: `net_key` (migration 0009), `boards/nearby`, BFF `/api/boards/nearby` (R4.1 to R4.3)
+- [x] 5. Owner claim of a Pair ID: `boards/claim`, BFF `/api/boards/claim` (R5.3)
+- [x] 6. Wizard: Discover (network and USB), Name, Pair ID, online wait, hand-off to Connect Kiro (R4.4 to R4.6, R5.1, R5.2, R5.5 to R5.8)
+- [x] 7. Remote command fallback: `boards/create`, `boards/code`, `desk_agent.py --pair`, `pairing/claim` (R6)
+- [x] 8. Connection, board list and owner-only routes (R7)
+- [x] 9. BFF removal route and `resetBoard`: reset first, fail closed, `BOARD_OFFLINE`, `force` (R8.2 to R8.4, R8.6, R8.7, R9.1, R9.2, R9.4, R9.5, R13.4)
+- [x] 10. Removal dialogs and both entry points (sidebar Details and board Details card), API key warning (R8.1, R8.8, R9.3)
+- [x] 11. Edge factory reset used by removal (R8.5; see `board-kiro-login` task 11)
+- [x] 12. Agent reset: 200 factory-reset frame unpairs after the reply, also when the relay drops the socket (R8.9, R8.10)
+- [x] 13. Worker remove: `revoked_devices` (migration 0010), batch delete, relay `/disconnect` with code 4410 (R10.1 to R10.3)
+- [x] 14. `BOARD_REMOVED` on connect and board reset on first contact, retry on failed sign-out, no reset on any other answer (R10.4, R11)
+- [x] 15. Python tests for agent setup, pairing, reset and label, and for edge factory reset (`test_board_setup.py`, `test_board_pairing.py`, `test_board_reset.py`, `test_kiro_login.py`)
+
+## Open
+
+- [ ] 16. Decide and implement what happens to chats (`chats`, `chat_turns`) of a removed board: delete or archive. Update the Worker `remove` batch and the removal dialog text (R12.1)
+- [ ] 17. Retention for `revoked_devices`: choose a period and add cleanup (for example on `pair/start`, as pair requests already are). Consider the trade-off: a board offline longer than the period never learns it was removed (R12.2)
+- [ ] 18. Document revoking a removed-offline board's Kiro session in IAM Identity Center in `docs/EDGE_SETUP.md`, link it from the offline confirmation, and consider a "reset pending" state for removed-offline boards. Depends on `board-kiro-login` task 15 (R12.3)
+- [ ] 19. Show the removal result in the UI: "Kiro signed out, data deleted, pairing removed" or "resets when it reconnects", using `reset` and `api_key_configured` from the BFF answer (R12.4)
+- [ ] 20. Make removal idempotent from the UI: treat `NOT_FOUND` after a possibly lost response as done, and refresh the board list (R12.5)
+- [ ] 21. Old pair announcements from before a label change stay in Discover for up to 10 minutes: expire older requests of the same `hostname`/`arch`/network when a board announces again, or accept and document it (R12.6)
+- [ ] 22. E2E test of online and offline removal and of re-adding, against `apps/board-emu` (no `kiro-cli` there: use a fake `kiro-cli`) (R12.7, R8, R9, R11)
+- [ ] 23. Worker tests for `pair/start`, `pair/poll`, `boards/claim`, `boards/nearby`, `boards/remove`, `agent/connect` with a revoked token, and `DeviceRelay /disconnect`. No test files exist under `apps/cloud` today; add a runner first (R3.5 to R3.7, R4, R5.3, R5.4, R6.4, R10)
+- [ ] 24. BFF tests for `DELETE /api/boards/{id}`: member gets 403, bad id gets 404, offline gives 409 and `force` removes, reset failure deletes nothing, `DEVICE_NOT_FOUND` gives 404. No test runner exists in `apps/web` today (R8.2, R8.6, R8.7, R9.2, R9.4)
+- [ ] 25. Agent test that `POST /setup` rejections (403, 404, 409) reach a client that sent a body, and a test for the "no `CLOUD_URL`" exit (R1.3, R2.5)
+- [ ] 26. Decide whether `force=true` may also remove a board that answers the reset with an error, for example an old edge API without the route (R8.6; open question)
+- [ ] 27. Decide how a board recovers when the poll answer carrying its token is lost after the Worker stored the new hash and deleted the request (R5.4; open question)
+- [ ] 28. Check that the agent service restarts or stays up after unpair and that `CLOUD_URL` stays in its environment, so the board really returns to setup mode on a fresh install (R1.2, R1.3)

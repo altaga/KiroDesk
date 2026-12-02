@@ -1,8 +1,11 @@
 # Local private rules (never commit)
 PrivateRules/
 
-# Private demo recording script (board details, account names)
+# Private demo recording script (board details, account names) and its broken demo app
 demo.md
+demo-app/
+# Private project context notes
+context.md
 
 # Environment variables and secrets
 .env

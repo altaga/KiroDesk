@@ -1,39 +1,99 @@
-# Requirements — Hybrid Router, Guardrails, and Edge Surface
+# Requirements — Hybrid Router, Guardrails, Approvals and Edge Surface
 
 ## Overview
 
-This specification defines the hybrid routing layer (`app/router/`), safety guardrails and human-in-the-loop approvals (`app/chat/`), and edge host monitoring and file exploration (`app/edge/`) for the KiroDesk node API.
+This spec covers four parts of the edge API (`apps/api`) and the cockpit and BFF that use them:
+
+- the advisory hybrid router (`app/router/`),
+- the action guardrails (`app/chat/guardrails.py`),
+- operator approvals: the single-use grants for actions Kiro raises (`app/kiro/grants.py`, `runner.py`) and the manual approval queue (`app/chat/approval.py`, `routes.py`),
+- the read-only edge surface (`app/edge/`: host metrics and workspace files).
+
+Engine mode selection, run caps, grants and the command line are specified in `kiro-engine`; this spec refers to those requirements instead of repeating them.
+
+Status tags: untagged requirements are implemented and checked against the code. **[tested]** means a test covers it (file named in `design.md`). **[open]** means the code does not do it yet; each has an open task in `tasks.md`.
+
+Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta }`. Every `/api/*` route in this spec requires the operator token and returns `401` before the body or query is parsed.
 
 ## Requirements
 
-### Requirement 1: Hybrid Intent Routing & Credit Conservation
-**User Story:** As an operator, I want lightweight prompts handled locally and heavy engineering prompts routed to `kiro_cli` so Kiro credits are conserved without manual micromanagement.
+### R1. Hybrid intent routing (advisory)
+**User story:** As an operator, I want light prompts kept off Kiro credits and a preview of what the router recommends, without the router taking control away from me or from the board owner.
 
-#### Acceptance Criteria
-1. WHEN a caller specifies an explicit `mode_override`, THE SYSTEM SHALL select that requested mode and mark `was_manual_override = true`.
-2. WHEN no override is supplied and the prompt is a short greeting, translation, or formatting request, THE SYSTEM SHALL classify `recommended_live_mode = local` and record `estimated_credits_saved = 1`.
-3. WHEN no override is supplied and the prompt requests code architecture, debugging, refactoring, or spec-driven engineering, THE SYSTEM SHALL classify `recommended_live_mode = kiro_cli` and record `estimated_credits_saved = 0`.
-4. WHEN `default_mode` is `local` and no override is supplied, THE SYSTEM SHALL keep `target_mode = local` while returning `recommended_live_mode` for routing telemetry.
+- R1.1 WHEN a request sets `mode_override`, THE SYSTEM SHALL return `target_mode` and `recommended_live_mode` equal to it, `was_manual_override = true`, and `estimated_credits_saved` of 1 for `local` and 0 for `kiro_cli`. [tested]
+- R1.2 WHEN there is no override AND the prompt contains an engineering keyword (spec, architecture, refactor, debug, traceback, implement, endpoint, schema, migration, security, audit, deploy, docker, patch, pytest, and the other words in `_HEAVY_PATTERN`), a code fence, or more than 220 characters, THE SYSTEM SHALL set `recommended_live_mode = kiro_cli` and `estimated_credits_saved = 0`. [tested]
+- R1.3 WHEN there is no override AND R1.2 does not match, THE SYSTEM SHALL set `recommended_live_mode = local` and `estimated_credits_saved = 1`. [tested]
+- R1.4 WHEN there is no override AND the board's `KIRO_ENGINE_MODE` is `local`, THE SYSTEM SHALL set `target_mode = local` and still return the `recommended_live_mode`. WHEN the board mode is `kiro_cli`, THE SYSTEM SHALL set `target_mode` to the recommendation. [tested for the `local` board]
+- R1.5 THE SYSTEM SHALL treat the decision as advice: `POST /api/router/decide` SHALL NOT start a run or change run state, and the mode of a run SHALL come only from the run request and the board ceiling.
+- R1.6 IF a run asks for `mode_override = kiro_cli` AND the board's `KIRO_ENGINE_MODE` is `local`, THEN THE SYSTEM SHALL reject it with `403 KIRO_MODE_FORBIDDEN`. A run MAY always ask for `local` (see `kiro-engine` R1.3, R1.4). [tested]
+- R1.7 WHEN a `local` run asks about board health (see `kiro-engine` R11.1), THE SYSTEM SHALL answer from live telemetry with `credits_used = 0`, without calling the model.
+- R1.8 WHEN the BFF forwards a run whose `mode_override` is anything other than `local` (including none), THE SYSTEM SHALL count it as a live Kiro run for the monthly credit check.
+- R1.9 IF a `/api/router/decide` body has an unknown field, an empty or over-long prompt (1 to 16000 characters), more than 100 history messages, a history role other than `system`, `user` or `assistant`, or `max_history_chars` outside 256 to 32000, THEN THE SYSTEM SHALL return `422`. [partly tested]
+- R1.10 **[open]** WHEN the cockpit starts a run, THE SYSTEM SHALL show the operator the routing decision and its reason, as "answered locally, 0 cr" or "sent to Kiro".
 
-### Requirement 2: Context Compression
-**User Story:** As an operator, I want older conversation turns compacted before invoking remote engines so token and credit usage remains predictable.
+### R2. History compaction
+**User story:** As an operator, I want long conversations shortened before they go to a remote engine, so prompt size stays predictable.
 
-#### Acceptance Criteria
-1. WHEN total message characters exceed `max_chars`, THE SYSTEM SHALL preserve recent turns verbatim, compact older turns into a concise summary turn, and report `chars_saved > 0`.
-2. WHEN total message characters are within `max_chars`, THE SYSTEM SHALL return the messages unchanged with `chars_saved = 0`.
+- R2.1 WHEN the total characters of the history exceed `max_chars` (default 4000) AND the history has more than 4 messages, THE SYSTEM SHALL keep the last 4 messages unchanged and replace the older ones with one `system` message that starts with "Compacted N earlier turns:" and holds one snippet per older turn (`[role]` plus the first 120 characters with whitespace collapsed). [tested]
+- R2.2 THE SYSTEM SHALL cut the summary to `max(160, max_chars - characters of the recent messages)` and end it with `...` when cut.
+- R2.3 THE SYSTEM SHALL return `chars_saved` as the old total minus the new total, never below 0.
+- R2.4 WHEN the total is within `max_chars`, or the history has 4 or fewer messages, THE SYSTEM SHALL return the messages unchanged with `chars_saved = 0`. [tested]
+- R2.5 **[open]** WHEN the cockpit calls `router/decide`, THE SYSTEM SHALL send the conversation history, or the spec SHALL state that compaction is an API-only helper. Today the cockpit sends `history: []`, so no compaction happens in production.
 
-### Requirement 3: Action Guardrails & Human-in-the-Loop Approvals
-**User Story:** As an operator, I want catastrophic actions blocked immediately and mutating actions gated behind explicit approval decisions so an autonomous engine cannot damage the host.
+### R3. Action guardrails
+**User story:** As a board owner, I want destructive actions refused outright and every mutating action gated, with a default of "ask".
 
-#### Acceptance Criteria
-1. WHEN an action matches catastrophic shell patterns (`rm -rf /`, `sudo`, `mkfs`, `dd if=`, `shutdown`, `reboot`, piped remote script execution `curl|bash` or `wget|sh`, or fork bombs), THE SYSTEM SHALL classify it as `blocked` and reject approval creation with HTTP `403` (`ACTION_BLOCKED`).
-2. WHEN an action uses mutating tools (`patch`, `write`, `edit`, `delete`, `deploy`, `install`, `run`), THE SYSTEM SHALL classify it as `requires_approval` and create a `pending` approval request.
-3. WHEN an operator submits `approved` or `rejected` for a `pending` approval request, THE SYSTEM SHALL persist the decision; IF the approval ID does not exist, THE SYSTEM SHALL fail closed with HTTP `404` (`APPROVAL_NOT_FOUND`); IF already decided, THE SYSTEM SHALL fail closed with HTTP `409` (`APPROVAL_ALREADY_DECIDED`).
+- R3.1 WHEN `evaluate_action(tool, target)` runs, THE SYSTEM SHALL lower-case and trim the tool, and test every blocked rule against the target and against `"<tool> <target>"` before any other rule.
+- R3.2 IF a blocked rule matches, THEN THE SYSTEM SHALL return `risk = blocked`, `matched_rule` set, and the reason "Action blocked by safety guardrail (<rule>)." A blocked verdict SHALL win over a safe tool name. [tested]
+- R3.3 THE SYSTEM SHALL block these classes: recursive or forced `rm` (including split and long flags), `--no-preserve-root`, `sudo`, `su`, `doas`, `pkexec`, `mkfs`, `fdisk`, `parted`, `wipefs`, `dd if=`, `dd ... of=/dev/`, redirects to `/dev/sd*`, `/dev/nvme*` and `/dev/mmcblk*`, `shutdown`, `reboot`, `halt`, `poweroff`, `curl` or `wget` piped into a shell, the fork bomb, world-writable `chmod` on an absolute path, the cloud metadata address `169.254.169.254`, `git push` with `--force` or `-f`, reading secret files (`.env`, `id_rsa`, `id_ed25519`, `.pem`, `credentials`, `.aws/`, `.ssh/`), and `env` or `printenv` dumps. [tested for the main classes]
+- R3.4 WHEN the tool is `read`, `list`, `glob`, `grep`, `health` or `status` AND no blocked rule matched, THE SYSTEM SHALL return `risk = safe`. [tested]
+- R3.5 WHEN the tool is `patch`, `write`, `edit`, `delete`, `deploy`, `install`, `run`, `bash`, `shell` or `exec` AND no blocked rule matched, THE SYSTEM SHALL return `risk = requires_approval`. Ordinary commands such as `npm test`, `git status` and `rm build/output.log` SHALL fall here. [tested]
+- R3.6 IF the tool is not in either list, THEN THE SYSTEM SHALL return `requires_approval` (fail closed). [tested]
+- R3.7 **[open]** THE SYSTEM SHALL block the same command classes in `app/chat/guardrails.py` and in `.kiro/hooks/guard.py`. Today the hook alone blocks `git push` to `main` or `master` and `systemctl stop|disable|mask` of `kirodesk`, `ssh`, `sshd`, `networking` and `NetworkManager`, and the guardrails alone block `su`, `doas`, `pkexec`, `--no-preserve-root`, `dd if=` and the fork bomb. Both SHALL derive from one rule table, and a test SHALL fail when a command class is blocked by one and allowed by the other (same gap as `kiro-engine` R7.5).
 
-### Requirement 4: Edge Node Metrics & Path-Safe Workspace Explorer
-**User Story:** As an operator, I want real host telemetry and read-only file browsing inside the workspace while blocking traversal and secret files.
+### R4. Approvals for actions Kiro raises
+**User story:** As an operator, I want to answer each write or shell action Kiro asks for with "Allow once" or "Deny", and never be offered an action the board refuses.
 
-#### Acceptance Criteria
-1. WHEN `GET /api/edge/metrics` is called by an authenticated operator, THE SYSTEM SHALL return real host OS, architecture, CPU count, Python version, and disk capacity metrics.
-2. WHEN `GET /api/edge/files` or `GET /api/edge/file` receives a path escaping `workspace_root`, THE SYSTEM SHALL reject it with HTTP `403` (`INVALID_WORKSPACE_PATH`).
-3. WHEN `GET /api/edge/file` targets `.env`, `.env.*`, `secrets.env`, `.git`, `.venv`, `PrivateRules`, or key/cert files (`*.pem`, `*.key`), THE SYSTEM SHALL deny access with HTTP `403` (`SENSITIVE_PATH_BLOCKED`).
+- R4.1 WHEN a `kiro_cli` run stops on a tool-approval prompt, THE SYSTEM SHALL return it in the run result as `pending` with `interaction_type = tool_approval`, `tool_title`, `tool_input` and `approve_token` (the narrowest trust token), and end the run with `status = awaiting_input`.
+- R4.2 WHEN a prompt carries an `approve_token`, THE SYSTEM SHALL evaluate `evaluate_action(tool_title or "run", tool_input)`. IF the verdict is `blocked`, THEN THE SYSTEM SHALL set `approve_token` to null, add `blocked_reason` with the verdict reason, and issue no grant. [tested]
+- R4.3 WHEN the verdict is not blocked, THE SYSTEM SHALL issue a grant and return its id as `pending.approval_id`. Grants are single use, bound to the scoped `session_id`, the Kiro session id and the token, and expire after 30 minutes (see `kiro-engine` R5.2 to R5.6). [tested]
+- R4.4 WHEN the operator chooses "Allow once", THE SYSTEM SHALL resume the run with `approve_tools = [approve_token]`, the same `session_id` and the Kiro session id as `resume_id`. IF no unused, unexpired grant matches, THEN THE SYSTEM SHALL reject it with `403 APPROVAL_NOT_GRANTED`. [tested]
+- R4.5 WHEN the operator chooses "Deny", THE SYSTEM SHALL resume the run with a message that tells Kiro not to perform the action and to propose an alternative, and with no `approve_tools`.
+- R4.6 IF an approve token is not `fs_write`, `execute_bash`, `@server` or `@server/tool`, THEN THE SYSTEM SHALL reject the run with `400 INVALID_APPROVAL_TOKEN`. IF it is `execute_bash` AND `KIRO_ALLOW_SHELL_APPROVAL` is false (the default), THEN THE SYSTEM SHALL reject the run with `403 SHELL_APPROVAL_DISABLED`. [tested]
+- R4.7 WHEN a prompt has no `approve_token`, THE SYSTEM SHALL show "The board refuses this action: <blocked_reason>" (or "This action cannot be approved remotely." when there is no reason) and SHALL render the "Allow once" button disabled. A question prompt (`interaction_type` other than `tool_approval`) SHALL show "Kiro has a question" without approval buttons.
+- R4.8 **[open]** IF `KIRO_ALLOW_SHELL_APPROVAL` is false AND the prompt is for a shell action (`approve_token = execute_bash`), THEN THE SYSTEM SHALL NOT offer "Allow once"; it SHALL show that shell approvals are off on this board. Today the cockpit ignores `shell_approval_enabled` from `GET /api/kiro/capabilities`, offers the button, and the resumed run fails with `SHELL_APPROVAL_DISABLED`.
+- R4.9 **[open]** WHEN an approval resumes a run, THE SYSTEM SHALL account for it under a documented cap policy, so a normal task with several approvals is not stopped by `KIRO_MAX_RUNS_PER_SESSION` (3 on the board). Today every resume is a new run that counts (see `kiro-engine` R6.4).
+- R4.10 WHEN a guard hook blocks a command inside a Kiro run (for example `systemctl stop kirodesk-agent`), THE SYSTEM SHALL return the hook's reason to the model and run no command (see `kiro-engine` R7.4). The guardrail check in R4.2 and the hook are two separate layers.
+
+### R5. Manual approval queue
+**User story:** As an operator, I want a list of actions that I or my tools registered for a decision, scoped to my account.
+
+- R5.1 WHEN `POST /api/approvals` receives `session_id` (`^[A-Za-z0-9_-]{1,64}$`), `tool` (1 to 64 characters), `target` (1 to 4000) and `reason` (1 to 500) with no other field, THE SYSTEM SHALL evaluate the guardrails first. IF the verdict is `blocked`, THEN THE SYSTEM SHALL return `403 ACTION_BLOCKED` and store nothing. [tested]
+- R5.2 WHEN the verdict is not blocked, THE SYSTEM SHALL store a `pending` record with a random 12-character id, the normalized tool, the risk and `created_at`. [tested]
+- R5.3 IF the body has an unknown field (for example `status`), THEN THE SYSTEM SHALL return `422`. [tested]
+- R5.4 WHEN `GET /api/approvals` is called, THE SYSTEM SHALL filter by `session_id` and by `session_prefix` (`^[A-Za-z0-9_-]{1,32}$`) when given, and SHALL return `422` for a malformed value. The unfiltered list is an operator-only view. [tested]
+- R5.5 WHEN a `pending` record receives `approved` or `rejected` (note up to 500 characters), THE SYSTEM SHALL set the status, `decided_at` and `decision_note` under a lock. IF the id is unknown, THEN THE SYSTEM SHALL return `404 APPROVAL_NOT_FOUND`. IF the record is already decided, THEN THE SYSTEM SHALL return `409 APPROVAL_ALREADY_DECIDED`. [tested]
+- R5.6 THE SYSTEM SHALL NOT let a decision on a queue record change the trust list of any run. Only a grant (R4.3, R4.4) authorises a write or shell action.
+- R5.7 WHEN the BFF lists approvals, THE SYSTEM SHALL replace any `session_prefix` from the client with the caller's own prefix and scope `session_id` values to the caller. [tested for the API prefix filter; BFF has no automated test]
+- R5.8 WHEN the BFF receives a decision, THE SYSTEM SHALL first list the caller's own approvals and return `404 NOT_FOUND` when the id is not among them or the check fails. The edge route itself does not know the caller, so ownership is enforced only in the BFF. [BFF has no automated test]
+- R5.9 **[open]** THE SYSTEM SHALL bound the queue: expire or prune old records, cap the number stored, and keep decided records long enough for review. Today records live in memory without a cap or expiry and are lost on restart.
+- R5.10 **[open]** THE SYSTEM SHALL give owners an audit view of approval decisions (who, what, when), including grants issued, consumed and refused. Today there is none, and grants carry no actor.
+- R5.11 **[open]** THE SYSTEM SHALL state in the cockpit that the Approvals tab queue is a manual record (R5.6), or link queue records to runs. Today an approved queue record has no effect.
+
+### R6. Edge host metrics
+**User story:** As an operator, I want real host telemetry from the node.
+
+- R6.1 WHEN `GET /api/edge/metrics` is called, THE SYSTEM SHALL return hostname, OS and release, architecture, CPU count, Python version and disk figures for the workspace volume.
+- R6.2 WHEN the host exposes them, THE SYSTEM SHALL also return memory, load average, uptime, peak temperature and the state of the allow-listed systemd units. IF a source is unavailable, THEN THE SYSTEM SHALL return `null` for it. [tested]
+
+### R7. Path-safe workspace explorer
+**User story:** As an operator, I want to browse workspace files read-only, with no way out of the workspace and no secrets.
+
+- R7.1 IF a path is empty, contains a NUL byte, is absolute, or resolves (after symlinks) outside the workspace root, THEN THE SYSTEM SHALL return `403 INVALID_WORKSPACE_PATH`. [tested]
+- R7.2 IF any path segment is `.git`, `.venv`, `PrivateRules`, `.env`, `secrets.env`, `.dev.vars` or starts with `.env.`, or the file ends in `.pem`, `.key`, `.p12` or `.pfx`, THEN THE SYSTEM SHALL return `403 SENSITIVE_PATH_BLOCKED`, and directory listings SHALL omit such entries and entries that resolve outside the root. [tested]
+- R7.3 WHEN a directory or file does not exist, THE SYSTEM SHALL return `404 WORKSPACE_DIR_NOT_FOUND` or `404 WORKSPACE_FILE_NOT_FOUND`. WHEN a file is larger than 131072 bytes, THE SYSTEM SHALL return `413 WORKSPACE_FILE_TOO_LARGE`. [tested]
+- R7.4 THE SYSTEM SHALL bound the `path` query parameter to 1 to 512 characters.
+
+### R8. Cockpit and BFF boundaries
+- R8.1 THE SYSTEM SHALL let the BFF reach the routes of this spec only through its path allow-list (`/api/router/decide`, `/api/approvals`, `/api/approvals/<id>/decision`, `/api/edge/metrics`, `/api/edge/files`, `/api/edge/file`), and the browser SHALL NOT call the edge API directly.
+- R8.2 THE SYSTEM SHALL NOT return stack traces or internal details in approval, router or edge errors; failures use the envelope in the overview.
