@@ -2,7 +2,7 @@
   "name": "@kiro-desk/cloud",
   "version": "0.1.0",
   "private": true,
-  "description": "KiroDesk cloud control plane: auth, device pairing, D1 registry, and outbound relay",
+  "description": "KiroDesk cloud control plane: auth, device pairing, board registry, and outbound relay",
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",

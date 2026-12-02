@@ -14,18 +14,18 @@ Order matters: each step must work while the next one is not deployed yet.
 - [ ] 8. Tests `test_chat_store.py`, `test_chat_titles.py`, agent header test. Add `get_chat_store` to the cache clears in `conftest.py` (R11.4)
 - [ ] 9. Install on KiroFriend and restart `kirodesk-api` and `kirodesk-agent` (needs the owner's OK)
 
-## Worker and D1
+## Cloud Relay and Cloud DB
 
-- [ ] 10. Back up D1 with `wrangler d1 export`, then apply migration `0011` (needs the owner's OK) (R9.1)
+- [ ] 10. Back up the Cloud DB with the provider's export tool, then apply migration `0011` (needs the owner's OK) (R9.1)
 - [ ] 11. `handleDeviceProxy` adds `x-kd-user` and never passes a caller's value (R1.1)
 - [ ] 12. `chats.ts`: `create` for board chats, `list` with `storage` and `status`, `touch`, `delete` to `archiving`, `purge`, `archiving` list, `migrate-done`; legacy turns only for `d1` rows (R3.1, R3.5, R5.1, R7.1, R7.3, R9.2)
 - [ ] 13. `boards.ts` `remove` batch deletes the board's chats and legacy turns (R8.1)
-- [ ] 14. Deploy the Worker
+- [ ] 14. Deploy the Cloud Relay
 
 ## BFF and cockpit
 
 - [ ] 15. `boardCall` helper in `bff.ts` with offline mapping
-- [ ] 16. Rewrite `/api/chats`, `/api/chats/[id]` and `/api/chats/[id]/turns` to orchestrate the Worker and the board; add `POST /api/chats/migrate` (R3, R5, R7, R9)
+- [ ] 16. Rewrite `/api/chats`, `/api/chats/[id]` and `/api/chats/[id]/turns` to orchestrate the Cloud Relay and the board; add `POST /api/chats/migrate` (R3, R5, R7, R9)
 - [ ] 17. Move `ChatSummary` and the turn DTOs to `packages/shared`; add `storage`, `state` and `board_name`
 - [ ] 18. Sidebar offline and missing states; paged chat loading; title refresh after the first turn; no title sent on create (R4, R5.2, R5.3, R5.4)
 - [ ] 19. "Move chats to boards" button with a result report (R9.2, R9.3, R9.5)
@@ -35,7 +35,7 @@ Order matters: each step must work while the next one is not deployed yet.
 ## Copy and checks
 
 - [ ] 22. Update `product.md`, `structure.md`, `README.md` and the sign-in page (R10)
-- [ ] 23. Check on production: new chat gets a model title; chat content does not appear in D1 (`SELECT title FROM chats` and `chat_turns` count); offline board shows offline rows; delete archives on the board (folder moved, nothing deleted); a second account cannot open the first account's chat (404); a long chat pages
+- [ ] 23. Check on production: new chat gets a model title; chat content does not appear in Cloud DB (`SELECT title FROM chats` and `chat_turns` count); offline board shows offline rows; delete archives on the board (folder moved, nothing deleted); a second account cannot open the first account's chat (404); a long chat pages
 - [ ] 24. Run the move for existing chats and review the report (R9)
 - [ ] 25. Mark `board-lifecycle` R12.1 and task 16 as covered by this spec
 

@@ -85,7 +85,7 @@ kiro-cli chat --no-interactive --output-format stream-json
 - `consume` matches each token to an unused, unexpired grant with the same `session_id` and `kiro_session_id == resume_id`, and marks all of them used only if every token matches. The store is in memory (R5.6).
 
 ### 6. Run caps (R6)
-`SessionRunGuard` keeps `sessions[session_id]` and `daily["<account>|<YYYY-MM-DD UTC>"]`. `account_of` takes the `u<id>_` prefix the BFF adds, else `direct`. After each admitted run it writes `{sessions, daily}` atomically (`.tmp` + `os.replace`) to `run-guard.json` under the data directory; on load it keeps only today's daily keys. More than 5000 sessions are trimmed to the most used. A damaged or unwritable file falls back to memory; the monthly credit limit in the BFF and Worker still applies. `acquire` returns immediately for `local` (R6.5).
+`SessionRunGuard` keeps `sessions[session_id]` and `daily["<account>|<YYYY-MM-DD UTC>"]`. `account_of` takes the `u<id>_` prefix the BFF adds, else `direct`. After each admitted run it writes `{sessions, daily}` atomically (`.tmp` + `os.replace`) to `run-guard.json` under the data directory; on load it keeps only today's daily keys. More than 5000 sessions are trimmed to the most used. A damaged or unwritable file falls back to memory; the monthly credit limit in the BFF and Cloud Relay still applies. `acquire` returns immediately for `local` (R6.5).
 
 **Multi-approval accounting (R6.4, open).** Each approval resumes Kiro in a new counted run. With the default cap of 3, the first run and two approvals use every slot. Options for task 18:
 

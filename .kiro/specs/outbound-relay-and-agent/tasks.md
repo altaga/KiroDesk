@@ -8,9 +8,9 @@ Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in boar
 
 - [x] 1. Agent: outbound WebSocket loop, loopback-only `LOCAL_API_URL`, `/health` + `/api/*` path allow-list, header allow-lists, operator bearer injection, bounded backoff (1 to 30 s), systemd unit
   - _Requirements: R1.1 to R1.7, R2.1 to R2.4_
-- [x] 2. Worker: D1 migrations, `crypto.ts` (SHA-256, constant-time compare), `http.ts` (envelopes, exact-origin CORS)
+- [x] 2. Cloud Relay: Cloud DB migrations, `crypto.ts` (SHA-256, constant-time compare), `http.ts` (envelopes, exact-origin CORS)
   - _Requirements: R4.2, R6.5_
-- [x] 3. `DeviceRelay` Durable Object and Worker routing: agent connect, operator proxy, `/status`
+- [x] 3. `DeviceRelay` and Cloud Relay routing: agent connect, operator proxy, `/status`
   - _Requirements: R4.1 to R4.7, R5.1 to R5.9, R5.11, R6.1 to R6.4_
 - [x] 4. Docker `board-emu`: Dockerfile, entrypoint, compose (loopback publish, required operator token), `.env.example`
   - _Requirements: R10.1 to R10.4_
@@ -37,11 +37,11 @@ Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in boar
   - _Requirements: R1.4, R1.5 to R1.8, R3.1, R3.2, R7.6, R11.4_
 - [ ] 14. Agent test of the backoff sequence (1, 2, 4, 8, 16, 30, 30 s), the reset to 1 s after a connect, and all `websockets.connect` arguments (`ping_interval=20`, `ping_timeout=10`, `close_timeout=3`, token header)
   - _Requirements: R2.1, R2.2, R11.4_
-- [ ] 15. Add a Vitest + Miniflare (`@cloudflare/vitest-pool-workers`) setup to `apps/cloud` with a `test` script (today only `tsc --noEmit` runs)
+- [ ] 15. Add a Vitest setup with a local relay emulator to `apps/cloud` with a `test` script (today only `tsc --noEmit` runs)
   - _Requirements: R11.1_
-- [ ] 16. Worker tests for `GET /v1/agent/connect`: `401` no token, `401` unknown token, `410` + `X-KD-Board-Removed` for a revoked token, `101` for a valid token, `426` without upgrade; and that a `401` never carries the removal header or code
+- [ ] 16. Cloud Relay tests for `GET /v1/agent/connect`: `401` no token, `401` unknown token, `410` + `X-KD-Board-Removed` for a revoked token, `101` for a valid token, `426` without upgrade; and that a `401` never carries the removal header or code
   - _Requirements: R4.1 to R4.6, R11.1_
-- [ ] 17. Worker tests for `DeviceRelay`: `/status`, `/disconnect` (close code 4410, pending rejected), `503` offline, `504` header timeout (fake timers), stream idle abort, replaced socket keeps new requests, streamed response order; and for the proxy route order (`401`, then `404 DEVICE_NOT_FOUND`)
+- [ ] 17. Cloud Relay tests for `DeviceRelay`: `/status`, `/disconnect` (close code 4410, pending rejected), `503` offline, `504` header timeout (fake timers), stream idle abort, replaced socket keeps new requests, streamed response order; and for the proxy route order (`401`, then `404 DEVICE_NOT_FOUND`)
   - _Requirements: R5.2 to R5.10, R6.1, R6.2, R11.2, R11.3_
 - [ ] 18. Liveness: decide the signal (agent application heartbeat, protocol ping, or runtime auto-response timestamp) and the window; record last-seen in the relay so it survives hibernation; make `/status` and `/proxy` fail fast with `503 DEVICE_OFFLINE` on a dead socket and reject pending requests
   - _Requirements: R8.1, R8.2, R8.5_
@@ -49,7 +49,7 @@ Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in boar
   - _Requirements: R8.3, R8.4_
 - [ ] 20. Decide `revoked_devices` retention, then implement the cleanup (cron trigger or on connect) and test that an expired row gives `401` and no reset
   - _Requirements: R9.1, R9.2_
-- [ ] 21. Relay `HEAD` handling: the Worker forwards `HEAD` but the agent rejects it with `405`; either reject `HEAD` in the Worker or allow it in the agent. A stream that fails before its header frame returns `502` with an empty body; return the standard envelope instead
+- [ ] 21. Relay `HEAD` handling: the Cloud Relay forwards `HEAD` but the agent rejects it with `405`; either reject `HEAD` in the Cloud Relay or allow it in the agent. A stream that fails before its header frame returns `502` with an empty body; return the standard envelope instead
   - _Requirements: R1.4, R3.2, R6.3_
 - [ ] 22. Emulator check: add a script or CI step that builds `board-emu` and confirms the entrypoint starts no agent without both relay variables
   - _Requirements: R10.3_

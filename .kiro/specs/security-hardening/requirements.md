@@ -16,13 +16,13 @@ Source: architecture audit of the promises in README.md, the steering files and 
 
 ## R3. The cloud identifies the user from the session, not from the request body
 
-- R3.1 Every user-scoped Worker route SHALL resolve the caller from the session token sent by the BFF (`X-KD-Session`). It SHALL NOT accept `user_id` or `actor_id` from the body.
+- R3.1 Every user-scoped Cloud Relay route SHALL resolve the caller from the session token sent by the BFF (`X-KD-Session`). It SHALL NOT accept `user_id` or `actor_id` from the body.
 - R3.2 WHEN the session is missing, expired or belongs to a disabled user, THEN the route SHALL return `401`.
-- R3.3 The Worker SHALL never return a password hash.
-- R3.4 Login SHALL be verified in the Worker: the BFF gets the salt and parameters, derives the key, and the Worker compares it and creates the session. Unknown emails SHALL get stable fake parameters.
-- R3.5 The Worker SHALL store only a SHA-256 of the derived key. Existing hashes SHALL be upgraded on the next successful login.
+- R3.3 The Cloud Relay SHALL never return a password hash.
+- R3.4 Login SHALL be verified in the Cloud Relay: the BFF gets the salt and parameters, derives the key, and the Cloud Relay compares it and creates the session. Unknown emails SHALL get stable fake parameters.
+- R3.5 The Cloud Relay SHALL store only a SHA-256 of the derived key. Existing hashes SHALL be upgraded on the next successful login.
 - R3.6 Sessions SHALL only be created by a successful login or registration. The open "create session for user id" route SHALL be removed.
-- R3.7 Changing email or password SHALL require proof of the current password, checked in the Worker.
+- R3.7 Changing email or password SHALL require proof of the current password, checked in the Cloud Relay.
 
 ## R4. Per-user board access
 
@@ -62,4 +62,4 @@ Source: architecture audit of the promises in README.md, the steering files and 
 
 ## R11. Honest product copy (phase 3)
 
-- R11.1 The README, login page, site metadata, steering and setup docs SHALL describe what leaves the board (chat history in D1; prompts and read files to Kiro in kiro_cli mode) and SHALL NOT list features that do not exist (terminal, background jobs, vault).
+- R11.1 The README, login page, site metadata, steering and setup docs SHALL describe what leaves the board (chat history in Cloud DB; prompts and read files to Kiro in kiro_cli mode) and SHALL NOT list features that do not exist (terminal, background jobs, vault).

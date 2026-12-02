@@ -13,7 +13,7 @@ Always answer and write in English: the product, its specs and its reports are E
 | Path | Role |
 |---|---|
 | `apps/web` | Next.js 15 cockpit and same-origin BFF (`/api/desk/*`) |
-| `apps/cloud` | Cloudflare Worker, D1 migrations, `DeviceRelay` Durable Object |
+| `apps/cloud` | Cloud Relay (`DeviceRelay`) and Cloud DB migrations |
 | `apps/board-agent` | `desk_agent.py`, outbound WebSocket tunnel |
 | `apps/api` | FastAPI edge service; tests in `apps/api/tests` |
 | `apps/board-node` | Self-contained node container |
@@ -28,11 +28,11 @@ Always answer and write in English: the product, its specs and its reports are E
 
 ## 2. Architecture
 
-Browser -> `apps/web` BFF -> `apps/cloud` Worker -> `DeviceRelay` <- `apps/board-agent` -> `apps/api` -> `kiro-cli` (headless) or Ollama.
+Browser -> `apps/web` BFF -> `apps/cloud` Cloud Relay (`DeviceRelay`) <- `apps/board-agent` -> `apps/api` -> `kiro-cli` (headless) or Ollama.
 
 - The board dials out. Nothing connects into the board's network.
 - Code, specs, keys and `.kiro/` stay on the board.
-- Chat history, accounts and board membership live in the owner's Cloudflare D1.
+- Chat history, accounts and board membership live in the owner's Cloud DB.
 - In `kiro_cli` mode, prompts and files Kiro reads go to Kiro's models.
 
 ---
@@ -59,13 +59,13 @@ Source files win over any document, this one included.
 | Interface | Authoritative source |
 |---|---|
 | Edge API (`/api/kiro`, `/api/edge`, `/api/approvals`, `/api/router`) | `apps/api/app/*/routes.py`, `apps/api/app/kiro/kiro_login.py` |
-| Worker API (`/v1/*`, `/health`) | `apps/cloud/src/index.ts` |
+| Cloud Relay API (`/v1/*`) | `apps/cloud/src/index.ts` |
 | Browser-reachable routes | `apps/web/src/lib/bff.ts` |
 | Relay frames and timeouts (90 s headers, 120 s stream idle) | `apps/cloud/src/relay` |
 | Hooks (`v1`) | `.kiro/hooks/security-guard.json`; guard exit code `2` blocks |
 | MCP tools `edge_metrics`, `service_status`, `service_logs`, `spec_progress`, `kiro_workspace` | `apps/board-mcp/server.py` |
 
-Other limits: Worker keeps at most 500 turns per chat and 20000 characters per turn; login locks after 5 failures per email or 30 per network; 50 boards maximum.
+Other limits: Cloud Relay keeps at most 500 turns per chat and 20000 characters per turn; login locks after 5 failures per email or 30 per network; 50 boards maximum.
 
 ---
 
@@ -89,7 +89,7 @@ Checked on 2026-12-02.
 |---|---|---|
 | API and agent tests | verified: 269 passed, 3 skipped | `apps/api/tests` |
 | Web and cloud type checks | verified | `tsc --noEmit` |
-| Hosted app and relay health | verified: HTTP 200 | `kirodesk.vercel.app`, Worker `/health` |
+| Hosted app | verified: HTTP 200 | `kirodesk.vercel.app` |
 | CPU-only node, real read-only Kiro turn | verified: 19 s, 0.67 credits | evaluation node |
 | aarch64 board running this revision | not verified | none |
 | Chat history stored on the board | planned, not implemented | `.kiro/specs/board-chat-storage` |
@@ -132,7 +132,7 @@ Built for Kiroween 2026. Judge sign-in details are not stored in this repository
 
 ## 10. Common agent mistakes (avoid)
 
-1. Claiming nothing leaves the board. Chat history is in D1, and Kiro mode sends prompts and read files to Kiro's models.
+1. Claiming nothing leaves the board. Chat history is in Cloud DB, and Kiro mode sends prompts and read files to Kiro's models.
 2. Claiming chats are stored on the board. That spec is not implemented.
 3. Offering Ollama on a board without a GPU.
 4. Treating an approval as a standing grant.
@@ -145,7 +145,6 @@ Built for Kiroween 2026. Judge sign-in details are not stored in this repository
 
 - [ ] List `.kiro/specs` (eight folders) and count open items per `tasks.md`.
 - [ ] Read `.kiro/hooks/security-guard.json` and `guard.py`.
-- [ ] `GET` the Worker `/health` and expect `status: ok`.
 - [ ] Confirm `apps/web/src/lib/bff.ts` has no catch-all upstream pattern.
 
 *KiroDesk: this file lets an agent verify what the product does without guessing.*

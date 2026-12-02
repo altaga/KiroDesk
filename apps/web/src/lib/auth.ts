@@ -9,9 +9,9 @@ import { SESSION_COOKIE, SESSION_MAX_AGE_SECONDS, type SessionUser } from "@/lib
 /**
  * Account/session layer for the cockpit BFF.
  *
- * - Passwords: scrypt (N=2^15, r=8, p=1). The BFF derives the key; the account service (Worker)
+ * - Passwords: scrypt (N=2^15, r=8, p=1). The BFF derives the key; the account service (Cloud Relay)
  *   compares it and stores only a SHA-256 of it. No password hash is ever sent to the BFF.
- * - Sessions: 256-bit opaque token in a `__Host-` cookie. The Worker stores only its SHA-256 and
+ * - Sessions: 256-bit opaque token in a `__Host-` cookie. The Cloud Relay stores only its SHA-256 and
  *   identifies the account from it on every user-scoped call (`X-KD-Session`).
  * - Fail closed: any failure of the account service denies access, never grants a fallback identity.
  */
@@ -41,7 +41,7 @@ function scryptAsync(password: string, salt: Buffer, keylen: number, options: Sc
   });
 }
 
-/** Encoded hash for a new password: scrypt$N$r$p$salt$derivedKey (the Worker stores a digest of it). */
+/** Encoded hash for a new password: scrypt$N$r$p$salt$derivedKey (the Cloud Relay stores a digest of it). */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const derived = await scryptAsync(password, salt, SCRYPT_KEYLEN, {
@@ -61,7 +61,7 @@ export interface Kdf {
   keylen: number;
 }
 
-/** Derive the login proof for the parameters the Worker returned. Returns null if they are unsafe. */
+/** Derive the login proof for the parameters the Cloud Relay returned. Returns null if they are unsafe. */
 export async function deriveProof(password: string, kdf: Kdf | null | undefined): Promise<string | null> {
   if (!kdf) return null;
   const { n, r, p, salt, keylen } = kdf;
@@ -129,8 +129,8 @@ export interface AuthResponse<T = Record<string, unknown>> {
 }
 
 /**
- * Call the internal account service (Worker). Pass the raw session token for user-scoped routes:
- * the Worker identifies the account from it. Network failures and 5xx raise AuthBackendError.
+ * Call the internal account service (Cloud Relay). Pass the raw session token for user-scoped routes:
+ * the Cloud Relay identifies the account from it. Network failures and 5xx raise AuthBackendError.
  */
 export async function authCall<T = Record<string, unknown>>(
   path: string,
@@ -213,7 +213,7 @@ export async function accountsBootstrapped(): Promise<boolean | null> {
   }
 }
 
-/** A fresh session token and the fields the Worker stores with it (it never sees the raw token). */
+/** A fresh session token and the fields the Cloud Relay stores with it (it never sees the raw token). */
 export function newSession(request: NextRequest): { token: string; fields: Record<string, string> } {
   const token = randomBytes(32).toString("base64url");
   return {

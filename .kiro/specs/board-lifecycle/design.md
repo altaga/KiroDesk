@@ -31,9 +31,9 @@ Kiro sign-in (`board-kiro-login`) happens between Online and removal and does no
 | `claimRequest`, `nearby`, `create`, `regenerate`, `remove` | `boards.ts` | Owner routes |
 | `handlePairingClaim` | `boards.ts` | Public claim of a `KD-XXXX-XXXX` code (fallback) |
 | `handleAgentConnect` | `apps/cloud/src/index.ts` | Device token check, `BOARD_REMOVED` for revoked tokens |
-| `DeviceRelay` | `apps/cloud/src/relay/DeviceRelay.ts` | One Durable Object per board: `/connect`, `/status`, `/proxy`, `/disconnect` |
-| D1 `pair_requests`, `pairing_codes`, `devices`, `revoked_devices` | migrations 0008, 0009, 0010 and earlier | Pair requests with `net_key`, fallback codes, boards, removed-token record |
-| `DELETE /api/boards/[id]` and `resetBoard` | `apps/web/src/app/api/boards/[id]/route.ts`, `lib/bff.ts` | Reset first, then Worker remove; offline handling |
+| `DeviceRelay` | `apps/cloud/src/relay/DeviceRelay.ts` | One relay instance per board: `/connect`, `/status`, `/proxy`, `/disconnect` |
+| Cloud DB `pair_requests`, `pairing_codes`, `devices`, `revoked_devices` | migrations 0008, 0009, 0010 and earlier | Pair requests with `net_key`, fallback codes, boards, removed-token record |
+| `DELETE /api/boards/[id]` and `resetBoard` | `apps/web/src/app/api/boards/[id]/route.ts`, `lib/bff.ts` | Reset first, then Cloud Relay remove; offline handling |
 | `GET /api/boards/nearby`, `POST /api/boards/claim` | `apps/web/src/app/api/boards` | BFF for discovery and confirmation (owner session) |
 | `BoardWizard`, `localBoard.ts` | `features/boards` | Discover, Name, Pair ID, Pair (command), Connect Kiro, Ready |
 | `removeBoard.ts`, `BoardsPanel`, `Inspector` | `features/boards`, `features/desk` | Remove dialogs and the two entry points |
@@ -48,7 +48,7 @@ sequenceDiagram
   actor Owner
   participant UI as Wizard (BoardWizard)
   participant BFF as BFF /api/boards/*
-  participant W as Worker (boards.ts)
+  participant W as Cloud Relay (boards.ts)
   participant A as Board agent (SetupServer)
   Note over A: no DEVICE_TOKEN: setup mode<br/>/setup on 192.168.55.1 and 127.0.0.1 only
   loop every 5 s while idle or expired
@@ -88,9 +88,9 @@ sequenceDiagram
 Decisions:
 
 - The label is `<model> · <tag>`. The tag (4 hex of SHA-256 of a seeded machine id) tells identical boards apart and survives resets, so a re-announced board looks the same. The hostname never leaves the board while unpaired.
-- Network discovery uses a key, not an IP: SHA-256 of the IPv4 address or the IPv6 /64. The Worker stores the key only.
+- Network discovery uses a key, not an IP: SHA-256 of the IPv4 address or the IPv6 /64. The Cloud Relay stores the key only.
 - `POST /setup` reads its body before any rejection because closing a socket with unread data resets the connection, and the browser would see a network error instead of 403, 404 or 409.
-- The device token leaves the Worker once, in the poll answer. The Worker keeps only its SHA-256.
+- The device token leaves the Cloud Relay once, in the poll answer. The Cloud Relay keeps only its SHA-256.
 
 ## Remote command fallback
 
@@ -101,7 +101,7 @@ sequenceDiagram
   actor Owner
   participant UI as Wizard (manual mode)
   participant BFF as BFF
-  participant W as Worker
+  participant W as Cloud Relay
   participant A as Board (shell)
   Owner->>UI: "Pair it with a command", enter name
   UI->>BFF: POST /api/boards {name}
@@ -130,7 +130,7 @@ sequenceDiagram
   actor Owner
   participant UI as removeBoard.ts
   participant BFF as DELETE /api/boards/{id}
-  participant W as Worker (relay proxy)
+  participant W as Cloud Relay (relay proxy)
   participant R as DeviceRelay
   participant A as Board agent
   participant E as Edge API (kiro_login.py)
@@ -158,7 +158,7 @@ Failure branches:
 
 | Reset outcome | BFF result | Deleted in KiroDesk |
 |---|---|---|
-| 200 | proceeds to Worker remove | yes |
+| 200 | proceeds to Cloud Relay remove | yes |
 | Edge answers 502 `KIRO_RESET_FAILED` (still signed in) | 502 `BOARD_RESET_FAILED` | nothing |
 | 404 without `DEVICE_NOT_FOUND` (older edge API) | 502 `BOARD_RESET_FAILED`, "older version" message | nothing |
 | 404 `DEVICE_NOT_FOUND` | 404 `NOT_FOUND` | nothing |
@@ -172,7 +172,7 @@ sequenceDiagram
   actor Owner
   participant UI as removeBoard.ts
   participant BFF as DELETE /api/boards/{id}
-  participant W as Worker
+  participant W as Cloud Relay
   participant A as Board agent
   participant E as Edge API
   Owner->>UI: Remove completely, confirm
@@ -213,7 +213,7 @@ A board that never reconnects keeps its Kiro sign-in on its disk. KiroDesk canno
 | `BOARD_LIMIT` | 409 | `boards/create`, `boards/claim` (50 boards) |
 | `BOARD_OFFLINE` | 409 | `DELETE /api/boards/{id}` without `force` |
 | `BOARD_RESET_FAILED` | 502 | `DELETE /api/boards/{id}` |
-| `BOARD_REMOVE_FAILED` | 502 | Worker remove returned neither 200 nor 404 |
+| `BOARD_REMOVE_FAILED` | 502 | Cloud Relay remove returned neither 200 nor 404 |
 | `BOARD_REMOVED` | 410 | `agent/connect` for a revoked token |
 | `KIRO_RESET_FAILED` | 502 | Edge factory reset, still signed in |
 
@@ -270,7 +270,7 @@ A board that never reconnects keeps its Kiro sign-in on its disk. KiroDesk canno
 - `apps/api/tests/test_board_pairing.py`: cloud URL rules, claim validation, claim success and failure, env file update, `--pair` never prints the token.
 - `apps/api/tests/test_board_reset.py`: unpair keeps other keys, only a 200 factory reset unpairs, `BOARD_REMOVED` by status and header, nothing else resets, failed sign-out keeps pairing, reset request to loopback with operator token, label from model and tag, unpair after a dropped socket.
 - `apps/api/tests/test_kiro_login.py`: factory reset (success, auth and confirmation, still signed in, symlink).
-- Not covered: every Worker route in `boards.ts` and `index.ts`, `DeviceRelay /disconnect`, the BFF `DELETE` route and `resetBoard`, and the wizard and remove dialogs. No test files were found under `apps/cloud` or `apps/web`.
+- Not covered: every Cloud Relay route in `boards.ts` and `index.ts`, `DeviceRelay /disconnect`, the BFF `DELETE` route and `resetBoard`, and the wizard and remove dialogs. No test files were found under `apps/cloud` or `apps/web`.
 
 ## Not in scope
 

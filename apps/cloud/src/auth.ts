@@ -4,13 +4,13 @@ import { jsonError, jsonOk } from "./http";
 import { type Actor, actorFromHash, SESSION_ABSOLUTE_SECONDS } from "./session";
 
 /**
- * Account store for the operator cockpit. Every route here is internal: the Worker only
+ * Account store for the operator cockpit. Every route here is internal: the Cloud Relay only
  * reaches this code after the BFF presented the service bearer token.
  *
  * Password checks happen here, not in the BFF. The BFF asks for the scrypt parameters and salt
  * (`login/begin`), derives the key from the typed password, and sends that key as `proof`
  * (`login/finish`). Only a SHA-256 of the derived key is stored, and no password hash ever
- * leaves the Worker. Sessions are created only by a successful login or registration.
+ * leaves the Cloud Relay. Sessions are created only by a successful login or registration.
  */
 
 const LOCKOUT_WINDOW_SECONDS = 15 * 60;

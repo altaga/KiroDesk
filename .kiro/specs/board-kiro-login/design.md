@@ -7,7 +7,7 @@ sequenceDiagram
   actor Owner
   participant UI as Cockpit (KiroConnect)
   participant BFF as BFF /api/desk/*
-  participant Relay as Worker + relay
+  participant Relay as Cloud Relay
   participant API as Edge API (kiro_login.py)
   participant CLI as kiro-cli (board)
   Owner->>UI: Wizard reaches Connect Kiro, or opens board Details
@@ -102,7 +102,7 @@ Runs `kiro-cli whoami -f json` (8 s timeout) and reads the first output line tha
 | R6.4, R6.5 | `kiro_login.py` `_run`, `build_child_env(None)`, response shaping |
 | R6.6 | `KiroLoginManager.start` fail-closed branch, `parse_usage` |
 | R6.7 | `is_test_environment()` checks in `kiro_login.py` |
-| R7.1 | `KiroConnect.tsx` fine print; `docs/EDGE_SETUP.md` Option C |
+| R7.1 | `KiroConnect.tsx` `signInWithKiro`; `kiro_login.py` social sign-in |
 | R7.2 | Open: `docs/EDGE_SETUP.md` |
 
 ## Test coverage today
@@ -113,4 +113,4 @@ Runs `kiro-cli whoami -f json` (8 s timeout) and reads the first output line tha
 
 ## Not in scope
 
-Google or GitHub sign-in from the cockpit, and a shared workspace API key.
+A shared workspace API key.

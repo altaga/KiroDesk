@@ -68,7 +68,7 @@ def _start(
     monkeypatch.setattr(agent, "SETUP_ANNOUNCE_SECONDS", 0.05)
     factory, seen = _fake_cloud(polls)
     server = agent.SetupServer(
-        cloud_url="https://kiro-desk-cloud.example.workers.dev",
+        cloud_url="https://relay.example.com",
         hosts=["127.0.0.1"],
         port=0,
         origins=[ORIGIN],
@@ -164,7 +164,7 @@ def test_pairing_rejects_unexpected_cloud_answers() -> None:
         return httpx.Response(201, json={"ok": True, "data": {"code": "not-a-code", "poll_token": "x"}})
 
     pairing = agent.BoardPairing(
-        "https://kiro-desk-cloud.example.workers.dev",
+        "https://relay.example.com",
         lambda *_: None,
         lambda: httpx.Client(transport=httpx.MockTransport(handler)),
     )

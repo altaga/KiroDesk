@@ -736,22 +736,11 @@ body { font-feature-settings: "cv11", "ss01"; text-rendering: optimizeLegibility
   .auth-shell { grid-template-columns: minmax(0, 620px) minmax(0, 420px); }
 }
 
-/* Phone: a shortcut to the form, which sits below the pitch */
-.auth-jump { display: none; }
+/* Phone: one column with the form right under the headline, so there is a single Sign in button */
 @media (max-width: 999px) {
-  .auth-jump {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    align-self: flex-start;
-    min-block-size: 44px;
-    padding: 10px 22px;
-    border-radius: var(--radius-outer);
-    background: var(--accent);
-    color: var(--ink-on-accent);
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .auth-jump:hover { background: var(--accent-hover); }
-  .auth-card { scroll-margin-block-start: 16px; }
+  .auth-shell { gap: 20px; align-content: start; }
+  .auth-hero { display: contents; }
+  .auth-hero > * { inline-size: min(560px, 100%); }
+  .auth-card { order: 1; }
+  .auth-pillars, .auth-foot { order: 2; }
 }

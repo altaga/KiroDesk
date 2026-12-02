@@ -223,7 +223,7 @@ async function handle(request: NextRequest, action: string): Promise<NextRespons
         }
       }
 
-      // The Worker checks the current password; failures share the login throttle.
+      // The Cloud Relay checks the current password; failures share the login throttle.
       const ipKey = clientKey(request);
       const begin = await authCall<Begin>("/v1/auth/login/begin", { email: user.email, ip_key: ipKey });
       if (begin.status !== 200 || !begin.data) {

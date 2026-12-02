@@ -27,7 +27,7 @@ __pycache__/
 *.sqlite
 *.sqlite3
 
-# Node / Next.js / Cloudflare / Vercel
+# Node / Next.js / cloud tooling
 node_modules/
 .next/
 dist/

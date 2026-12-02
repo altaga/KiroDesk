@@ -26,8 +26,8 @@
   - [x] 5.2 New login, register and account flows
   - [x] 5.3 JSON-only mutating proxy requests; record usage on stream cancel
 - [x] 6. board-emu defaults (R6)
-- [x] 7. Verification: pytest (145 passed), tsc for web and cloud, local Worker end-to-end test (45 checks) and BFF end-to-end test (28 checks). `next build` compiles, type-checks and renders; its final trace step fails only on this Windows machine, so the build is confirmed on Vercel.
-- [x] 8. Rollout (R7): migration 0007 applied to remote D1, operator token rotated on the Worker and Vercel, Worker deployed (version 8d50151c), web deployed to production, smoke test passed
+- [x] 7. Verification: pytest (145 passed), tsc for web and cloud, local Cloud Relay end-to-end test (45 checks) and BFF end-to-end test (28 checks). `next build` compiles, type-checks and renders; its final trace step fails only on this Windows machine, so the build is confirmed on Vercel.
+- [x] 8. Rollout (R7): migration 0007 applied to remote Cloud DB, operator token rotated on the Cloud Relay and Vercel, Cloud Relay deployed (version 8d50151c), web deployed to production, smoke test passed
 - [x] 9. Guard hooks in every project (R8): app/kiro/security_hooks.py, preflight check, project creation
 - [x] 10. Guardrails on approvals and closed bypasses (R9); cockpit shows blocked_reason
 - [x] 11. Persistent per-session and per-account daily run caps (R10)

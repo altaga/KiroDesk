@@ -7,7 +7,7 @@ inclusion: always
 
 - **Edge API (`apps/api`):** Python 3.11, FastAPI, Pydantic v2, `pytest`. State lives in memory and in files on the board (`.kiro/`, `data/run-guard.json`); `KIRODESK_DB_PATH` sets the data directory.
 - **Web Cockpit (`apps/web`):** Next.js 15, React 19, TypeScript.
-- **Cloud Control Plane (`apps/cloud`):** Cloudflare Workers, D1 (`kiro-desk`), Durable Objects (`DeviceRelay`), Wrangler.
+- **Cloud Control Plane (`apps/cloud`):** Cloud Relay (`DeviceRelay`) and Cloud DB (`kiro-desk`).
 - **Board Agent (`apps/board-agent`):** Python outbound WebSocket client (`kirodesk-agent.service`).
 - **Node Emulator (`apps/board-emu`):** Docker `x86_64` environment running `apps/api` in `local` mode and the board agent. It does not include `kiro-cli` or Ollama.
 - **Shared Package (`packages/shared`):** `@kiro-desk/shared` TypeScript client and shared event schemas.
@@ -23,7 +23,7 @@ inclusion: always
 ## Security & Tooling Invariants
 
 - **Fail-closed auth & approvals:** Auth, device token verification, or approval state failures must deny execution and hide internal stack details.
-- **Identity from the session:** Worker routes identify the user from the forwarded session token (`X-KD-Session`), never from `user_id` or `actor_id` in a body. Password hashes never leave the Worker.
+- **Identity from the session:** Cloud Relay routes identify the user from the forwarded session token (`X-KD-Session`), never from `user_id` or `actor_id` in a body. Password hashes never leave the Cloud Relay.
 - **BFF cookie isolation:** `apps/web` handles auth tokens exclusively through server-side routes with `HttpOnly; Secure; SameSite=Strict` cookies—never in `localStorage` or `sessionStorage`.
 - **Granular tool trust:** Never pass `--trust-all-tools` in unattended `kiro-cli` runs. `KIRO_TRUST_TOOLS` holds read-only tools only; write and shell access is a single-use grant tied to the prompt Kiro raised.
 - **Guard hooks everywhere:** Every project carries the `.kiro/hooks` guard (`guard.py`); `kiro_cli` runs are refused without it.

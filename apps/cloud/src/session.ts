@@ -3,7 +3,7 @@ import type { Env } from "./env";
 
 /**
  * Caller identity for user-scoped routes. The BFF forwards the raw session cookie value in
- * `X-KD-Session`; the Worker hashes it and looks it up itself, so a request body can never
+ * `X-KD-Session`; the Cloud Relay hashes it and looks it up itself, so a request body can never
  * choose which account it acts for.
  */
 

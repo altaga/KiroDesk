@@ -24,7 +24,7 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 - R2.6 WHEN the login process exits 0, THE SYSTEM SHALL set `succeeded`; WHEN it exits non-zero, `failed`; WHEN 10 minutes pass, kill it and set `expired`; WHEN an owner cancels, kill it and set `cancelled`. THE SYSTEM SHALL return the code and URL only while the state is `pending`. [built, tested except cancel through HTTP]
 - R2.7 WHILE a sign-in is pending, THE SYSTEM SHALL poll `GET /api/kiro/auth` every 3 seconds in the cockpit until the state is no longer `pending`, then show the result or the error. [built]
 - R2.8 WHILE a sign-in is pending, THE SYSTEM SHALL show the code, a countdown, a copy button, a cancel button and an "Open sign-in page" link that is rendered only when the URL starts with `https://`. [built]
-- R2.9 WHEN the sign-in form opens, THE SYSTEM SHALL list "Organization" first and "AWS Builder ID" second with neither selected, and keep the submit button disabled until a method is chosen and, for Organization, the start URL and region match the same patterns as the API. [built]
+- R2.9 WHEN the sign-in view opens, THE SYSTEM SHALL offer one "Sign in with Kiro" button and a secondary "Use AWS Builder ID or an organization" control. The secondary form SHALL list "Organization" first and "AWS Builder ID" second with neither selected, and keep its submit button disabled until a method is chosen and, for Organization, the start URL and region match the same patterns as the API. [built]
 - R2.10 WHEN an owner starts an Organization sign-in, THE SYSTEM SHALL store the start URL and region (not secrets) in `localStorage` and prefill them next time. [built]
 
 ## R3. Account status, replacing and signing out
@@ -70,7 +70,7 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 
 ## R7. Known limits
 
-- R7.1 THE SYSTEM SHALL NOT offer Google or GitHub sign-in in the cockpit, because device flow ignores `--social`. The form SHALL say so, and `docs/EDGE_SETUP.md` Option C documents the SSH procedure. [built]
+- R7.1 WHEN an owner presses "Sign in with Kiro", THE SYSTEM SHALL start `kiro-cli login --social`, open the returned `kiro.dev` page in a new tab, and ask the owner to paste back the `localhost` address the browser ends on. The pasted-address path covers Google and GitHub; AWS Builder ID and Organization use the device flow. [built]
 - R7.2 THE SYSTEM SHALL document whether `kiro-cli logout` revokes the session at AWS or only deletes the local copy, and how an administrator revokes a board's access in IAM Identity Center. [open]
 
 ## Findings from the board (kiro-cli 3.5.0)
@@ -86,4 +86,4 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 
 - Does `kiro-cli logout` revoke the session at AWS? (R7.2)
 - Should members see a connected / not connected flag without the email? Today the BFF hides everything under `/api/kiro/auth` from them (R6.2). Changing that is a scope decision for the owner.
-- Which sign-in the owner's Kiro Pro account uses is settled for Organization and Builder ID. Google and GitHub remain unsupported (R7.1).
+- On kiro-cli 3.8.1, `login --social google` and `login` with no arguments produce the same kind of `app.kiro.dev/signin` link, so the provider is chosen on Kiro's page. Choosing Builder ID or Organization on that page from a remote board is not verified (R7.1).

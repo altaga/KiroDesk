@@ -21,7 +21,7 @@ The runner issues a grant when a run stops on a tool-approval prompt. `_prefligh
 
 `KIRO_TRUST_TOOLS` validation rejects write and shell tools and option-like tokens.
 
-## Cloud Worker (`apps/cloud`)
+## Cloud Relay (`apps/cloud`)
 
 ### Caller identity (R3)
 `index.ts` keeps the operator bearer check (the BFF is the only client), then resolves `actor` from the `X-KD-Session` header: SHA-256 of the raw token, looked up in `sessions` joined with active `users`, with the same absolute and idle limits as before. User-scoped handlers take `actor` and no longer read `user_id` or `actor_id` from the body.
@@ -31,7 +31,7 @@ Routes that need no session: `GET /v1/auth/status`, `register`, `login/begin`, `
 ### Login without exposing hashes (R3.3 to R3.6)
 - `login/begin {email, ip_key}` returns `{locked, kdf: {n, r, p, salt, keylen}}`. For an unknown email the salt is `sha256(operator token + email)`, so repeated calls look the same.
 - The BFF runs scrypt with those parameters and calls `login/finish {email, ip_key, proof, token_hash, user_agent, ip_hash}`.
-- The Worker compares `proof` with the stored value in constant time. On success it creates the session. On failure it records the attempt and returns `401 AUTH_INVALID`.
+- The Cloud Relay compares `proof` with the stored value in constant time. On success it creates the session. On failure it records the attempt and returns `401 AUTH_INVALID`.
 - Stored format v2 is `scrypt2$N$r$p$salt$sha256hex(derived key)`. A v1 value (`scrypt$...$derived key`) still verifies, and is rewritten to v2 after a successful login. `register` and `account/update` accept the v1 format from the BFF and store v2.
 - `register` takes `token_hash` and creates the session itself. `POST /v1/auth/sessions` is removed.
 - `account/update` takes the actor from the session and requires `current_proof`.
@@ -42,11 +42,11 @@ Migration `0007_board_members.sql` adds `board_members(device_id, user_id, creat
 ## Web BFF (`apps/web`)
 - `authCall(path, body, method, session)` sends `X-KD-Session` when a session token is passed. `callForUser` becomes `callAsUser(path, request, extra)`.
 - The login, register and account flows use `login/begin` and `login/finish`, with no password hash in the response.
-- The proxy to a board forwards the session token, so the Worker checks board access.
+- The proxy to a board forwards the session token, so the Cloud Relay checks board access.
 - Mutating proxy requests with a body must be JSON (R5.1). `meterRunStream` also records on cancel (R5.2).
 - `BoardsPanel` gets a members list for owners.
 
 ## Rollout (R7)
-1. Apply migration 0007 to remote D1.
-2. Generate a new operator token, then set it as the Worker secret `OPERATOR_TOKEN` and as Vercel `KIRODESK_OPERATOR_TOKEN` without printing it.
-3. Deploy the Worker, then Vercel. Sessions created before the deploy keep working, because the session format does not change.
+1. Apply migration 0007 to remote Cloud DB.
+2. Generate a new operator token, then set it as the Cloud Relay secret `OPERATOR_TOKEN` and as Vercel `KIRODESK_OPERATOR_TOKEN` without printing it.
+3. Deploy the Cloud Relay, then Vercel. Sessions created before the deploy keep working, because the session format does not change.

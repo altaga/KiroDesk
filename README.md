@@ -11,41 +11,137 @@ KiroDesk runs Kiro on hardware you own and lets you drive it from your phone or 
 
 **Humans:** this README. **AI agents:** read [AGENTS.md](./AGENTS.md).
 
+<p align="center">
+  <img src="docs/images/cockpit-home.png" alt="KiroDesk cockpit connected to a board, showing online status, CPU load, memory, free disk, spec progress and four starting actions" width="100%">
+</p>
+
+The screen above is the cockpit talking to a real node, and every figure in the status row was read from it. All captures in this page were taken on 2026-12-02 from a node container on a development machine with no Kiro account signed in yet, hence the sign-in banner.
+
 ## 🔗 Fast Links
 
 - **LIVE APP:** [kirodesk.vercel.app](https://kirodesk.vercel.app) (sign-in required)
-- **RELAY HEALTH:** [Cloudflare Worker `/health`](https://kiro-desk-cloud.example.workers.dev/health)
 - **KIRO WORKSPACE:** [`.kiro/`](./.kiro/) with specs, steering, agents, hooks, skills, workflows and MCP
 - **KIRO POWER:** [`powers/kirodesk-board`](./powers/kirodesk-board/)
 - **FOR AI AGENTS:** [AGENTS.md](./AGENTS.md)
 
 ## KiroDesk in 30 seconds
 
-You sign in, pick a board and ask Kiro for something. The request travels through a relay to your board, where headless `kiro-cli` works inside your project and streams every step back. When Kiro needs to change something, you approve or reject that one action from the screen in your hand.
+| 1. Sign in | 2. Pick a board | 3. Ask Kiro |
+|---|---|---|
+| Your KiroDesk account opens the cockpit from any browser. | Each board is your own machine, with its own Kiro account. | Headless `kiro-cli` works inside your project and you approve changes. |
 
-| Cockpit on the evaluation node | Sign-in on a phone |
-|---|---|
-| ![KiroDesk cockpit connected to a board, showing live CPU, memory, disk and spec progress with four starting actions](docs/images/cockpit-home.png) | <img alt="KiroDesk sign-in screen on a narrow phone viewport" src="docs/images/signin-mobile.png" width="260"> |
+The same flow works on a laptop or a phone. The next two captures show the first moments on a narrow screen.
 
-The cockpit capture is a real session on a CPU-only cloud node. Processor load, memory, disk space and spec progress are read from that machine, not typed into the interface.
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/images/signin-mobile.png" alt="KiroDesk sign-in on a phone: headline, then a single sign-in form" width="240"><br><sub>Sign in</sub></td>
+    <td align="center" width="33%"><img src="docs/images/home-mobile.png" alt="KiroDesk home on a phone with board status and starting actions" width="240"><br><sub>Board status and actions</sub></td>
+    <td align="center" width="33%"><img src="docs/images/menu-mobile.png" alt="KiroDesk navigation drawer on a phone listing the workspace sections" width="240"><br><sub>The whole workspace</sub></td>
+  </tr>
+</table>
 
 ## The problem
 
 Developers want agents, but not at the price of control over their code. In the [2025 Stack Overflow Developer Survey](https://survey.stackoverflow.co/2025/ai), **81.4% of 28,930 responses** agreed that they have concerns about the security and privacy of data when using AI agents.
 
-A hosted agent sandbox asks you to move the repository to someone else's machine. A local terminal agent keeps it home, but ties you to the desk where that terminal is open. KiroDesk keeps the workspace on your hardware and makes it reachable from anywhere.
+| Today's option | What you give up |
+|---|---|
+| Hosted agent sandbox | Your repository moves to someone else's machine |
+| Local terminal agent | You are tied to the desk where the terminal is open |
+| **KiroDesk** | The workspace stays on your hardware and travels with your browser |
 
-## What it does
+## Your boards
 
-The cockpit covers the daily loop of working with an agent on a remote machine. Everything below acts on the board you selected.
+A board is any machine of yours that runs the KiroDesk node. The board list shows which ones are online, and each board has its own projects.
 
-- **Chat with Kiro** in any project on the board, with a live timeline of the tools it uses and the credits each turn costs.
-- **Approve per action.** File writes and shell commands Kiro asks for wait for you, and each approval covers only that request.
-- **Manage the `.kiro/` workspace:** specs and their progress, steering, custom agents, hooks, skills, workflows, MCP servers and memory.
-- **Browse, edit and upload files**, and preview a web app that is running on the board.
-- **Sign the board into Kiro from the cockpit** with Builder ID, IAM Identity Center, Google or GitHub, with no API key.
-- **See the Kiro plan balance** of the board, including plan and bonus credits.
-- **Share boards with a team:** owners invite members and decide which boards each person can use.
+<p align="center">
+  <img src="docs/images/boards.png" alt="Board switcher open in the sidebar, showing one online board and its project selector" width="100%">
+</p>
+
+Adding a board is a five-step guided flow inside the cockpit. It finds the board, names it, pairs it, signs it in to Kiro and hands you a first chat.
+
+<p align="center">
+  <img src="docs/images/add-board.png" alt="Add board wizard at step one of five, Discover your board, with a how it works column" width="100%">
+</p>
+
+## Each board has its own Kiro account
+
+Your KiroDesk login says who you are. The Kiro sign-in belongs to the board, so every run on it uses that account's credits, and two boards can use two different accounts.
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/images/kiro-signin.png" alt="Sign in to Kiro dialog with a single Sign in with Kiro button and a link for AWS Builder ID or an organization" width="100%"><br><sub>One button to Kiro's own page</sub></td>
+    <td align="center" width="50%"><img src="docs/images/kiro-code.png" alt="Device code sign-in with an eight character code, steps and a waiting indicator" width="100%"><br><sub>Builder ID or organization: confirm a code</sub></td>
+  </tr>
+</table>
+
+No API key is involved, and the Kiro tokens stay on the board. Google and GitHub are chosen on Kiro's page, and the resulting localhost address is pasted back so the board can finish.
+
+## Approvals you can trust
+
+Writes and shell commands that Kiro asks for wait in a queue, and one approval covers one request. A guardrail check runs first, so a forbidden command is refused instead of offered.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%"><img src="docs/images/approval-pending.png" alt="Approval queue with a pending run of systemctl restart nginx and Approve and Reject buttons" width="320"><br><sub>A request waits for you</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/approval-blocked.png" alt="Guardrail check refusing rm -rf / with the rule name root_recursive_delete" width="320"><br><sub><code>rm -rf /</code> never reaches the queue</sub></td>
+  </tr>
+</table>
+
+Both requests above were entered through the cockpit's guardrail check. The same queue and rules apply to the actions Kiro raises during a run.
+
+<p align="center">
+  <img src="docs/images/approvals-mobile.png" alt="Approval request on a phone with Approve and Reject buttons" width="260">
+</p>
+
+The phone shows the same request with the same two choices, so a run does not stall because you left your desk.
+
+> [!IMPORTANT]
+> Shell approvals are switched off by default on a board. Turning them on is a decision the owner makes on that machine.
+
+## The Kiro workspace, live
+
+The cockpit reads the project's `.kiro/` folder from the board. Spec progress and workflows are one tap away, on a desk or in your pocket.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%"><img src="docs/images/specs-panel.png" alt="Spec progress for eight specs, 106 of 191 tasks, followed by three runnable workflows" width="320"><br><sub>Specs and workflows</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/specs-mobile.png" alt="The same spec progress and workflows on a phone" width="260"><br><sub>The same panel on a phone</sub></td>
+  </tr>
+</table>
+
+The numbers are this repository's real task lists, open items included. Agents and steering files can be created and edited from the same place.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="50%"><img src="docs/images/agents.png" alt="Agents dialog listing five custom agents with their scopes and edit controls" width="100%"><br><sub>Custom agents</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/steering.png" alt="Project files dialog with tabs for steering, skills, hooks and workflows, listing six steering files" width="100%"><br><sub>Steering, skills, hooks, workflows</sub></td>
+  </tr>
+</table>
+
+MCP servers are managed per project too. This repository ships a read-only `board` server that gives Kiro the machine's telemetry.
+
+<p align="center">
+  <img src="docs/images/tool-servers.png" alt="Tool servers dialog with the board MCP server switched on and a form to add a remote server" width="560">
+</p>
+
+## Files on the board
+
+You can browse the project, open a file, edit it, upload and download. The project stays on the board, and a file travels through the relay when you open or transfer it.
+
+<p align="center">
+  <img src="docs/images/files.png" alt="Files panel listing the project tree with AGENTS.md open in an editor" width="100%">
+</p>
+
+The same panel can show a web app that is running on the board's loopback address. That lets you check what Kiro built without exposing a port.
+
+## Teams
+
+Owners invite people with single-use codes and decide which boards each person can use. A member who asks for another board receives `404`.
+
+<p align="center">
+  <img src="docs/images/team.png" alt="Team dialog with a create invitation button and the owner account listed" width="480">
+</p>
 
 ## How it works
 
@@ -54,7 +150,7 @@ A request crosses four pieces, and the board is always the one that opens the co
 ```mermaid
 flowchart LR
   B["Phone or browser"] -->|"HTTPS, HttpOnly cookie"| W["apps/web<br/>Next.js 15 + same-origin BFF"]
-  W --> C["apps/cloud<br/>Worker + D1 + DeviceRelay"]
+  W --> C["apps/cloud<br/>Cloud Relay + Cloud DB"]
   A["apps/board-agent"] -->|"outbound WebSocket"| C
   subgraph Board["Your board"]
     A --> E["apps/api<br/>FastAPI"]
@@ -63,7 +159,7 @@ flowchart LR
   end
 ```
 
-The relay moves requests and streamed responses, while the work itself happens inside the box labelled as your board. Each piece has a narrow job and a line it does not cross.
+The relay moves requests and streamed responses, while the work happens inside the box labelled as your board. Each piece has a narrow job and a line it does not cross.
 
 | Piece | Owns | Never does |
 |---|---|---|
@@ -74,38 +170,41 @@ The relay moves requests and streamed responses, while the work itself happens i
 
 ## Built with Kiro, around Kiro
 
-Kiro is the engine of the product: engineering turns run through headless `kiro-cli` with structured streaming output. The repository also carries its own Kiro workspace, and the same assets are what the cockpit lists and runs on a board.
+Kiro is the engine of the product: engineering turns run through headless `kiro-cli` with structured streaming output. The repository carries its own Kiro workspace, and those are the assets you saw in the cockpit.
 
 | Kiro feature | In this repository |
 |---|---|
 | Specs | Eight folders in [`.kiro/specs`](./.kiro/specs/) with requirements, design and tasks |
 | Steering | Product, tech, structure, safety and language rules in [`.kiro/steering`](./.kiro/steering/) |
-| Hooks | Command and write guard, audit trail and secret scan in [`.kiro/hooks`](./.kiro/hooks/) |
+| Hooks | Command guard, write guard, audit trail and secret scan in [`.kiro/hooks`](./.kiro/hooks/) |
 | Custom agents and workflows | `kd-board-ops`, `kd-inspector`, `kd-spec-writer`; board health review, spec to delivery, release gate |
-| MCP, skills and a Power | Read-only `board` telemetry server, board triage, spec review, [`kirodesk-board`](./powers/kirodesk-board/) |
+| MCP, skills and a Power | Read-only `board` server, three skills, [`kirodesk-board`](./powers/kirodesk-board/) |
 
 Agents are scoped by permission rather than by good intentions. The inspector is denied writes and shell access, and the spec writer may write only inside `.kiro/specs`.
 
 ## On-board inference is optional
 
-A board with a GPU can answer light questions on a local Ollama model without spending Kiro credits. A machine without one, such as the evaluation node, detects that and sends every turn to Kiro, and the Local option disappears from the interface.
+A board with a GPU can answer light questions on a local Ollama model without spending Kiro credits. A machine without one detects that, sends every turn to Kiro and removes the Local option from the interface.
 
-The same rule is enforced on the server, so hiding the control is not the only barrier. A request for local inference on such a board is refused with `LOCAL_INFERENCE_DISABLED`.
+The server enforces the same rule, so hiding the control is not the only barrier. A request for local inference on such a board is refused with `LOCAL_INFERENCE_DISABLED`.
 
-## Safety
+## Safety in layers
 
-Control of a remote machine is the risky part, so the checks sit in code. These are the ones that matter most.
+Control of a remote machine is the risky part, so the checks sit in code. There is one at each step of the way to your board.
 
-> [!IMPORTANT]
-> Shell approvals are switched off by default on a board. A guard hook blocks destructive, privileged and secret-reading commands before they run, and commands it forbids are never offered for approval.
-
-Sessions live in a `__Host-` cookie that scripts cannot read, and state-changing requests must pass origin checks. Members see only the boards assigned to them, and any other board answers `404`.
+| Layer | Check |
+|---|---|
+| Browser | Session in a `__Host-` cookie that scripts cannot read; origin checks on every change |
+| Web app | Only an explicit list of routes is forwarded to the board |
+| Relay | Members reach assigned boards only; repeated failed logins lock |
+| Board | Read-only tool trust by default (`fs_read`, `grep`, `glob`) |
+| Hooks | Destructive, privileged and secret-reading commands are blocked before they run |
 
 ## What leaves the board
 
 Sovereignty claims should be exact. Code, specs, keys and `.kiro/` stay on the board.
 
-Chat history (prompts, answers and tool timelines), accounts and board membership are stored in the owner's Cloudflare D1, and traffic passes through the owner's Worker and web app. In Kiro mode, prompts and the files Kiro reads are sent to Kiro's models.
+Chat history (prompts, answers and tool timelines), accounts and board membership are stored in the owner's Cloud DB, and traffic passes through the owner's Cloud Relay and web app. In Kiro mode, prompts and the files Kiro reads are sent to Kiro's models.
 
 ## Working now
 
@@ -113,14 +212,15 @@ The table lists what was checked on 2026-12-02 and where the evidence lives. Any
 
 | Capability | Evidence |
 |---|---|
-| Hosted app, relay and an online CPU-only node | [Live app](https://kirodesk.vercel.app), capture above |
+| Hosted app and an online CPU-only cloud node | [Live app](https://kirodesk.vercel.app) |
 | A real Kiro turn on that node using file reads only | Run on the node: 19 s, 0.67 credits |
+| Cockpit screens in this page | Captured from a real node container |
 | Edge API and board agent tests | 269 passed, 3 skipped ([`apps/api/tests`](./apps/api/tests/)) |
-| Web and Worker type checks | Both clean |
+| Web and Cloud Relay type checks | Both clean |
 
 ## Roadmap
 
-Eight specs track the work, and their task lists still have open items. The largest planned change is [board chat storage](./.kiro/specs/board-chat-storage/), which moves chat history from D1 onto the board and is **not implemented yet**.
+Eight specs track the work, and their task lists still have open items. The largest planned change is [board chat storage](./.kiro/specs/board-chat-storage/), which moves chat history from Cloud DB onto the board and is **not implemented yet**.
 
 ## Code map
 
@@ -129,15 +229,15 @@ Each plane has its own folder, so a claim above can be traced to its source.
 | Path | What it holds |
 |---|---|
 | [`apps/web`](./apps/web/) | Cockpit and backend-for-frontend |
-| [`apps/cloud`](./apps/cloud/) | Worker, D1 migrations, relay Durable Object |
+| [`apps/cloud`](./apps/cloud/) | Cloud Relay and Cloud DB migrations |
 | [`apps/api`](./apps/api/), [`apps/board-agent`](./apps/board-agent/) | Edge service and outbound agent |
-| [`apps/board-node`](./apps/board-node/) | Self-contained node container (notes inside) |
+| [`apps/board-node`](./apps/board-node/) | Self-contained node container |
 | [`apps/board-mcp`](./apps/board-mcp/), [`powers`](./powers/) | Board telemetry MCP server and Kiro Power |
 | [`docs`](./docs/) | [Edge notes](./docs/EDGE_SETUP.md), [brand](./docs/BRAND.md), [Kiro tooling research](./docs/KIRO_TOOLS.md) |
 
 ## Third-party technology
 
-KiroDesk builds on Kiro CLI, Next.js and React, FastAPI, Cloudflare Workers, D1 and Durable Objects, Vercel, Playwright, bubblewrap and, on GPU boards, Ollama. Kiro and the other names belong to their owners.
+KiroDesk builds on Kiro CLI, Next.js and React, FastAPI, Vercel, Playwright, bubblewrap and, on GPU boards, Ollama. Kiro and the other names belong to their owners.
 
 ## License
 

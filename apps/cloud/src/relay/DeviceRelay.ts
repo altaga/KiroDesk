@@ -38,7 +38,7 @@ const encoder = new TextEncoder();
 
 /**
  * One relay per board. The agent socket uses the WebSocket Hibernation API, so an idle board
- * costs no Durable Object duration: the runtime answers protocol pings itself and the object is
+ * costs no relay compute time: the runtime answers protocol pings itself and the object is
  * evicted between requests. The agent socket is recovered with `ctx.getWebSockets()` after a wake.
  *
  * `pending` stays in memory on purpose. It only holds entries while a proxied request is in

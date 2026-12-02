@@ -9,7 +9,7 @@ const PILLARS = [
   {
     Icon: LockIcon,
     title: "Data sovereignty",
-    text: "Code, specs and keys stay on your board. Chat history stays in your own Cloudflare account.",
+    text: "Code, specs and keys stay on your board. Chat history stays in your own Cloud DB.",
   },
   {
     Icon: PhoneIcon,
@@ -115,9 +115,6 @@ export function LoginPanel({ bootstrapped }: Props) {
         <p className="auth-lede">
           Your board runs Kiro locally. Control it from any browser.
         </p>
-        <a className="auth-jump" href="#auth-card">
-          Sign in
-        </a>
         <ul className="auth-pillars">
           {PILLARS.map(({ Icon, title, text }) => (
             <li key={title}>

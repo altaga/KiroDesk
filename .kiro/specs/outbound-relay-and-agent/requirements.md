@@ -2,7 +2,7 @@
 
 ## Overview
 
-This specification covers the relay transport between the cloud and an edge board: the outbound WebSocket agent (`apps/board-agent/desk_agent.py`, run as `kirodesk-agent.service`), the Worker routes that accept the agent and proxy operator requests (`apps/cloud/src/index.ts`), the `DeviceRelay` Durable Object (`apps/cloud/src/relay/DeviceRelay.ts`), and the Docker node emulator (`apps/board-emu`).
+This specification covers the relay transport between the cloud and an edge board: the outbound WebSocket agent (`apps/board-agent/desk_agent.py`, run as `kirodesk-agent.service`), the Cloud Relay routes that accept the agent and proxy operator requests (`apps/cloud/src/index.ts`), the `DeviceRelay` (`apps/cloud/src/relay/DeviceRelay.ts`), and the Docker node emulator (`apps/board-emu`).
 
 Out of scope, owned by `.kiro/specs/board-lifecycle/` (see board-lifecycle): USB setup mode, Pair ID and pairing claim, the cockpit onboarding and removal flows, and the Kiro factory reset route itself. This spec keeps the relay and agent mechanics those flows depend on (R7).
 
@@ -46,7 +46,7 @@ Frame protocol: see `design.md`.
 - R3.4 WHEN the relay receives `end` it SHALL close the body, or abort it if the frame carries `error`.
 - R3.5 WHEN a frame is not a streaming request, THE SYSTEM SHALL answer with one frame `{ id, status, headers, body }`.
 
-### R4. Agent admission (Worker `GET /v1/agent/connect`)
+### R4. Agent admission (Cloud Relay `GET /v1/agent/connect`)
 **User story:** As a board owner, I want only my paired boards to be able to hold a relay socket, and a removed board to be told so.
 
 - R4.1 IF the request has no `X-Device-Token` header, THEN THE SYSTEM SHALL return `401 DEVICE_UNAUTHORIZED`.
@@ -57,7 +57,7 @@ Frame protocol: see `design.md`.
 - R4.6 IF the request is not a WebSocket upgrade, THEN THE `DeviceRelay` SHALL return `426 UPGRADE_REQUIRED`.
 - R4.7 THE SYSTEM SHALL admit the agent on the device token alone. It SHALL NOT require the operator token or a user session on this route.
 
-### R5. `DeviceRelay` Durable Object
+### R5. `DeviceRelay`
 **User story:** As an operator, I want each board to have one relay that carries requests to its agent and fails clearly when the board is unreachable.
 
 - R5.1 THE SYSTEM SHALL use one `DeviceRelay` per board (`idFromName(board id)`) and hold the agent socket with the WebSocket Hibernation API, so an idle board keeps no object running.
@@ -71,9 +71,9 @@ Frame protocol: see `design.md`.
 - R5.9 WHEN `GET /status` arrives, THE SYSTEM SHALL return `{ connected }`, true when at least one agent socket is in the open state.
 - R5.10 WHEN `POST /disconnect` arrives, THE SYSTEM SHALL close every agent socket with code `4410` and reason "Board removed", and reject pending requests.
 - R5.11 IF any other relay path is requested, THEN THE SYSTEM SHALL return `404 NOT_FOUND`.
-- R5.12 THE SYSTEM SHALL keep the relay endpoints (`/connect`, `/proxy`, `/status`, `/disconnect`) reachable only from the Worker through the Durable Object binding, never from a public route.
+- R5.12 THE SYSTEM SHALL keep the relay endpoints (`/connect`, `/proxy`, `/status`, `/disconnect`) reachable only from the Cloud Relay through the Relay binding, never from a public route.
 
-### R6. Operator proxy route (Worker `/v1/devices/:id/proxy/*`)
+### R6. Operator proxy route (Cloud Relay `/v1/devices/:id/proxy/*`)
 **User story:** As an operator, I want the cockpit to reach my board through the relay, and nobody else to.
 
 - R6.1 WHEN a proxy request arrives, THE SYSTEM SHALL authenticate the BFF with the operator bearer token (`401` on a missing or wrong token, before the body is read), then resolve the user from the session (`401 UNAUTHORIZED` when there is none), then check board access.
@@ -122,7 +122,7 @@ The UI "online" flag comes from `POST /v1/boards/list`, which asks the relay `/s
 - R10.5 THE SYSTEM SHALL NOT include `kiro-cli` or Ollama in the emulator image.
 
 ### R11. Test coverage **[planned]**
-- R11.1 **[planned]** THE SYSTEM SHALL have automated Worker tests (Vitest with Miniflare) for `GET /v1/agent/connect`: `401` without a token, `401` with an unknown token, `410` with the header for a revoked token, and `101` for a valid token.
-- R11.2 **[planned]** THE SYSTEM SHALL have a Worker test for relay `/disconnect` (close code `4410`, pending requests rejected), for `/status`, and for the `503`, `504` and replaced-socket paths of `/proxy`.
-- R11.3 **[planned]** THE SYSTEM SHALL have a Worker test of a streamed proxy response (header, chunk, end, and the idle abort).
+- R11.1 **[planned]** THE SYSTEM SHALL have automated Cloud Relay tests (Vitest with a local relay emulator) for `GET /v1/agent/connect`: `401` without a token, `401` with an unknown token, `410` with the header for a revoked token, and `101` for a valid token.
+- R11.2 **[planned]** THE SYSTEM SHALL have a Cloud Relay test for relay `/disconnect` (close code `4410`, pending requests rejected), for `/status`, and for the `503`, `504` and replaced-socket paths of `/proxy`.
+- R11.3 **[planned]** THE SYSTEM SHALL have a Cloud Relay test of a streamed proxy response (header, chunk, end, and the idle abort).
 - R11.4 **[planned]** THE SYSTEM SHALL have agent tests for the backoff sequence (1, 2, 4, 8, 16, 30, 30 s and the reset to 1 s), the ping settings, streaming frames (R3.1, R3.2), header filtering (R1.5, R1.6), concurrent serving (R1.8), and the `405` method guard (R1.4).

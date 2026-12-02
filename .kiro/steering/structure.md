@@ -28,8 +28,8 @@ KiroDesk/
 │   ├── board-agent/          # Outbound WebSocket proxy daemon (kirodesk-agent.service)
 │   ├── board-emu/            # Docker x86_64 node running apps/api and the agent
 │   ├── board-mcp/            # Read-only board telemetry MCP server (used by kd-board-ops)
-│   ├── cloud/                # Cloudflare Worker + D1 + Durable Object DeviceRelay
-│   │   ├── migrations/       # D1 schema (0001–0007)
+│   ├── cloud/                # Cloud Relay (DeviceRelay) + Cloud DB
+│   │   ├── migrations/       # Cloud DB schema (0001–0007)
 │   │   └── src/              # index (routing), auth, session, boards, chats, http, crypto,
 │   │                         # relay/DeviceRelay
 │   └── web/                  # Next.js 15 operator cockpit + BFF (/api/desk/*)
@@ -46,7 +46,7 @@ KiroDesk/
 
 ## Module Ownership Rules
 
-- **One writer per surface:** The edge node owns local disk, workspace files and its run-guard state; Cloudflare D1 owns user accounts, sessions, chat history, board membership, the fleet registry and pairing state.
+- **One writer per surface:** The edge node owns local disk, workspace files and its run-guard state; Cloud DB owns user accounts, sessions, chat history, board membership, the fleet registry and pairing state.
 - **No direct browser-to-node calls:** Traffic flows `Browser -> Next BFF -> Cloud Relay -> Outbound Agent -> Edge API`.
-- **Identity comes from the session:** Worker routes act for the account behind the forwarded session token, never for an id in the request body.
+- **Identity comes from the session:** Cloud Relay routes act for the account behind the forwarded session token, never for an id in the request body.
 - **Single shared client:** Put shared DTOs and API helpers in `packages/shared` (`@kiro-desk/shared`) rather than duplicating HTTP clients inside `apps/web`.

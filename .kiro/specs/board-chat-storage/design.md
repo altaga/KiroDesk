@@ -2,11 +2,11 @@
 
 ## Overview
 
-Today the BFF writes chats straight to the Worker (`/v1/chats/*`), and D1 holds titles and turns (`chats`, `chat_turns`). After this change:
+Today the BFF writes chats straight to the Cloud Relay (`/v1/chats/*`), and Cloud DB holds titles and turns (`chats`, `chat_turns`). After this change:
 
 ```text
-Browser ── /api/chats* ──> BFF ──┬─> Worker /v1/chats/*  (index only: id, user, board, pinned, times, settings)
-                                 └─> Worker /v1/devices/{board}/proxy/api/chats*  ──> relay ──> agent ──> edge API
+Browser ── /api/chats* ──> BFF ──┬─> Cloud Relay /v1/chats/*  (index only: id, user, board, pinned, times, settings)
+                                 └─> Cloud Relay /v1/devices/{board}/proxy/api/chats*  ──> relay ──> agent ──> edge API
                                                                     (adds X-KD-User)            (forwards it)   (content)
 ```
 
@@ -55,7 +55,7 @@ All routes depend on `require_operator` and `require_chat_user`. Ids are path pa
 
 Another user's chat id resolves to a different directory, so it returns 404 with no extra check (R6.1).
 
-Pages are capped because the relay carries each answer in one WebSocket message, which Cloudflare limits to 1 MiB, and a 500-turn chat can be several MB.
+Pages are capped because the relay carries each answer in one WebSocket message, which the relay platform limits to 1 MiB, and a 500-turn chat can be several MB.
 
 ## Titles (`app/chat/titles.py`, R4)
 
@@ -65,7 +65,7 @@ Pages are capped because the relay carries each answer in one WebSocket message,
 - On the first user turn, the append writes the fallback title with `title_source = "fallback"` and schedules `generate_title` as a FastAPI `BackgroundTask`. The task replaces the title only if `title_source` is still `"fallback"`.
 - The model output is treated as untrusted text: it is never executed or used in a path.
 
-## D1 and Worker changes (migration `0011_board_chats.sql`)
+## Cloud DB and Cloud Relay changes (migration `0011_board_chats.sql`)
 
 ```sql
 ALTER TABLE chats ADD COLUMN storage TEXT NOT NULL DEFAULT 'd1' CHECK (storage IN ('d1','board'));
@@ -88,15 +88,15 @@ A server-only helper `boardCall(user, boardId, method, path, body)` in `bff.ts` 
 
 | Browser call | BFF steps |
 |---|---|
-| `POST /api/chats` | Worker `create` gives an id, then board `POST /api/chats`. If the board fails, Worker `purge` the new row and return the error (R3.2). |
-| `GET /api/chats` | Worker `list`. For `storage='board'` rows, group by board and call board `GET /api/chats?ids=` for each online board, in parallel with a 5 s timeout each. Merge in a `state` per row: `ok`, `offline` or `missing`. Then retry up to 10 `archiving` rows (R7.3). |
-| `GET /api/chats/{id}` | Worker `get` (index). For `d1` rows, return as today. For `board` rows, call board `GET /api/chats/{id}` and pass `before` through. |
-| `POST /api/chats/{id}/turns` | For `board` rows, board `turns`, then Worker `touch`. For `d1` rows, the legacy path. |
-| `PATCH /api/chats/{id}` | `pinned` goes to the Worker. `title` goes to the board (for `d1` rows, the Worker). |
-| `DELETE /api/chats/{id}` | Worker `delete` (archiving), board `archive`, and on 200 or 404, Worker `purge`. If offline, return 202 `{archiving:true}`. |
-| `POST /api/chats/migrate` (owner) | For each `d1` row of the caller with an online board: Worker `get`, board `import`, then board `GET` to compare the turn count, then Worker `migrate-done`. Return counts and the skipped chats. |
+| `POST /api/chats` | Cloud Relay `create` gives an id, then board `POST /api/chats`. If the board fails, Cloud Relay `purge` the new row and return the error (R3.2). |
+| `GET /api/chats` | Cloud Relay `list`. For `storage='board'` rows, group by board and call board `GET /api/chats?ids=` for each online board, in parallel with a 5 s timeout each. Merge in a `state` per row: `ok`, `offline` or `missing`. Then retry up to 10 `archiving` rows (R7.3). |
+| `GET /api/chats/{id}` | Cloud Relay `get` (index). For `d1` rows, return as today. For `board` rows, call board `GET /api/chats/{id}` and pass `before` through. |
+| `POST /api/chats/{id}/turns` | For `board` rows, board `turns`, then Cloud Relay `touch`. For `d1` rows, the legacy path. |
+| `PATCH /api/chats/{id}` | `pinned` goes to the Cloud Relay. `title` goes to the board (for `d1` rows, the Cloud Relay). |
+| `DELETE /api/chats/{id}` | Cloud Relay `delete` (archiving), board `archive`, and on 200 or 404, Cloud Relay `purge`. If offline, return 202 `{archiving:true}`. |
+| `POST /api/chats/migrate` (owner) | For each `d1` row of the caller with an online board: Cloud Relay `get`, board `import`, then board `GET` to compare the turn count, then Cloud Relay `migrate-done`. Return counts and the skipped chats. |
 
-Members migrate their own chats the same way. The Worker only ever acts for the session's user.
+Members migrate their own chats the same way. The Cloud Relay only ever acts for the session's user.
 
 ## Cockpit (`apps/web/src/features/desk`)
 
@@ -116,9 +116,9 @@ Members migrate their own chats the same way. The Worker only ever acts for the 
 
 ## Migration runbook (R9)
 
-1. Back up D1: `npx wrangler d1 export kiro-desk --remote --output kiro-desk-<date>.sql`. Keep the file outside the repo.
+1. Back up Cloud DB: export `kiro-desk` to `kiro-desk-<date>.sql` with the provider's database tool. Keep the file outside the repo.
 2. Apply `0011` remotely.
-3. Deploy the edge API and agent to the board, then the Worker, then the BFF and cockpit. Each step is backward compatible with the next one not deployed yet: the edge routes are new, and the Worker treats old rows as `d1`.
+3. Deploy the edge API and agent to the board, then the Cloud Relay, then the BFF and cockpit. Each step is backward compatible with the next one not deployed yet: the edge routes are new, and the Cloud Relay treats old rows as `d1`.
 4. The owner runs "Move chats to boards" in the cockpit (a button in Account), and each member does the same for their own chats. Review the report.
 
 ## Testing
@@ -137,4 +137,4 @@ Members migrate their own chats the same way. The Worker only ever acts for the 
   - factory reset removes the chat root (with `allow_in_tests`)
 - `apps/api/tests/test_chat_titles.py`: Ollama mocked with `httpx.MockTransport` for a good title, noisy output cleaned, empty or too-long output (fallback), timeout and connection error (fallback, save still 201), and a user rename before the model answers (kept).
 - `test_board_agent*.py`: `x-kd-user` is forwarded and other headers are still dropped.
-- `apps/web`: `npx tsc --noEmit`. There is no web or Worker test runner, so the BFF and Worker flows are checked by hand on production after deploy (see `tasks.md`).
+- `apps/web`: `npx tsc --noEmit`. There is no web or Cloud Relay test runner, so the BFF and Cloud Relay flows are checked by hand on production after deploy (see `tasks.md`).

@@ -5,13 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { boardCall, CodeBoxes, CopyButton, ErrorLine, mmss, useCountdown } from "./parts";
 
 /**
- * Sign a board's kiro-cli in to Kiro with the device flow, and show which account and plan it uses.
+ * Sign a board's kiro-cli in to Kiro, and show which account and plan it uses.
  *
  * Used by the add-a-board wizard and by the board's Details panel, so an owner can always see and
- * change the account from the dashboard. Nothing is preselected: Builder ID and an organisation
- * (IAM Identity Center) are different Kiro accounts with different plans, even with the same email,
- * so the owner picks one on purpose. Right after the sign-in the plan and credits are shown, so a
- * wrong account is obvious at once.
+ * change the account from the dashboard. One button opens Kiro's own sign-in page, where the account
+ * is chosen once. AWS Builder ID and organisation (IAM Identity Center) accounts can instead use the
+ * device flow, which needs no address to be pasted back. Right after the sign-in the plan and credits
+ * are shown, so a wrong account is obvious at once.
  */
 
 export interface KiroAccount {
@@ -25,7 +25,7 @@ export interface KiroAccount {
 
 interface KiroLogin {
   state: "idle" | "pending" | "succeeded" | "failed" | "expired" | "cancelled";
-  /** device: code to approve; social: Google/GitHub page, then paste the localhost address. */
+  /** device: code to approve; social: Kiro's sign-in page, then paste the localhost address. */
   kind?: "device" | "social";
   callback_port?: number | null;
   code: string | null;
@@ -44,13 +44,24 @@ interface KiroPlan {
   resets_on?: string | null;
 }
 
-type Method = "builder_id" | "identity_center" | "google" | "github";
-const SOCIAL: Method[] = ["google", "github"];
+type Method = "builder_id" | "identity_center" | "google";
+// kiro-cli's social sign-in link is Kiro's general sign-in page: the provider is chosen there, whichever
+// one the board was asked for. The API name stays "google" so boards already deployed keep working.
+const KIRO_PAGE: Method = "google";
 
 // Same rules as the board API (apps/api/app/kiro/kiro_login.py).
 const START_URL_RE = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/#-]*)?$/;
 const REGION_RE = /^[a-z]{2}(-[a-z]+)+-\d$/;
 const ORG_STORE = "kd.kiro.org";
+
+function isKiroPage(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "https:" && (hostname === "kiro.dev" || hostname.endsWith(".kiro.dev"));
+  } catch {
+    return false;
+  }
+}
 
 function hostOf(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -105,6 +116,7 @@ export function KiroConnect({
   const [login, setLogin] = useState<KiroLogin | null>(null);
   const [loginDeadline, setLoginDeadline] = useState<number | null>(null);
   const [method, setMethod] = useState<Method | null>(null);
+  const [deviceForm, setDeviceForm] = useState(false);
   const [startUrl, setStartUrl] = useState("");
   const [region, setRegion] = useState("us-east-1");
   const [replacing, setReplacing] = useState(false);
@@ -175,6 +187,7 @@ export function KiroConnect({
     setPlan(null);
     setReplacing(false);
     setMethod(null);
+    setDeviceForm(false);
     void load();
   }, [load]);
 
@@ -205,18 +218,19 @@ export function KiroConnect({
 
   const orgUrlOk = START_URL_RE.test(startUrl.trim());
   const orgRegionOk = REGION_RE.test(region.trim());
-  const canSubmit =
-    !busy && (method === "builder_id" || (method !== null && SOCIAL.includes(method)) || (method === "identity_center" && orgUrlOk && orgRegionOk));
+  const canSubmit = !busy && (method === "builder_id" || (method === "identity_center" && orgUrlOk && orgRegionOk));
 
-  async function start(e: React.FormEvent) {
-    e.preventDefault();
-    if (!canSubmit || !method) return;
+  /** Ask the board to start a sign-in. Returns the login, or null after showing the error. */
+  async function begin(chosen: Method): Promise<KiroLogin | null> {
     setBusy(true);
     setError(null);
+    setMethod(chosen);
     const replace = Boolean(account?.signed_in);
     const body =
-      method === "identity_center" ? { method, start_url: startUrl.trim(), region: region.trim(), replace } : { method, replace };
-    if (method === "identity_center") {
+      chosen === "identity_center"
+        ? { method: chosen, start_url: startUrl.trim(), region: region.trim(), replace }
+        : { method: chosen, replace };
+    if (chosen === "identity_center") {
       try {
         window.localStorage.setItem(ORG_STORE, JSON.stringify({ start_url: startUrl.trim(), region: region.trim() }));
       } catch {
@@ -227,10 +241,27 @@ export function KiroConnect({
     setBusy(false);
     if (!res?.ok || !res.data) {
       setError(res?.error?.message ?? "Could not start the Kiro sign-in.");
-      return;
+      return null;
     }
     setLogin(res.data.login);
     setLoginDeadline(Date.now() + (res.data.login.expires_in ?? 600) * 1000);
+    return res.data.login;
+  }
+
+  /** One click: start the sign-in and take the user to Kiro's page. */
+  async function signInWithKiro() {
+    if (busy) return;
+    // The tab must open during the click or the browser blocks it; it gets its address once the board answers.
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    const url = (await begin(KIRO_PAGE))?.verification_url;
+    if (url && isKiroPage(url)) tab?.location.replace(url);
+    else tab?.close();
+  }
+
+  async function startDevice(e: React.FormEvent) {
+    e.preventDefault();
+    if (canSubmit && method) await begin(method);
   }
 
   async function finishSocial(e: React.FormEvent) {
@@ -320,16 +351,67 @@ export function KiroConnect({
           {freePlan && (
             <p className="kd-kiro-warn" role="status">
               This account is on Kiro&apos;s free plan. If you pay for Kiro Pro through your organization, that is a different
-              account: choose <strong>Use another account</strong> and sign in with <strong>Organization</strong>.
+              account: choose <strong>Use another account</strong>, then <strong>Use AWS Builder ID or an organization</strong>.
             </p>
           )}
         </>
       )}
 
-      {showForm && (
-        <form onSubmit={(e) => void start(e)} noValidate className="kd-kiro-form">
+      {showForm && !deviceForm && (
+        <div className="kd-kiro-form">
+          <p className="kd-wz-fine">
+            {account?.signed_in
+              ? `Signing in again replaces ${account.email} on ${boardName}.`
+              : `Sign ${boardName} in on Kiro's own page and choose your account there.`}
+          </p>
+          <div className="kd-wz-inline">
+            <button type="button" className="kd-btn kd-btn--primary" onClick={() => void signInWithKiro()} disabled={busy}>
+              {busy ? "Opening Kiro…" : "Sign in with Kiro"}
+            </button>
+          </div>
+          <div className="kd-wz-inline">
+            <button
+              type="button"
+              className="kd-link-btn"
+              onClick={() => {
+                setDeviceForm(true);
+                setMethod(null);
+                setError(null);
+              }}
+              disabled={busy}
+            >
+              Use AWS Builder ID or an organization
+            </button>
+          </div>
+          <ErrorLine error={error} />
+          <div className="kd-wz-actions">
+            {replacing ? (
+              <button
+                type="button"
+                className="kd-btn"
+                onClick={() => {
+                  setReplacing(false);
+                  setError(null);
+                }}
+              >
+                Keep current account
+              </button>
+            ) : onSkip ? (
+              <button type="button" className="kd-btn" onClick={onSkip}>
+                Skip for now
+              </button>
+            ) : (
+              <span />
+            )}
+            <span />
+          </div>
+        </div>
+      )}
+
+      {showForm && deviceForm && (
+        <form onSubmit={(e) => void startDevice(e)} noValidate className="kd-kiro-form">
           <fieldset className="kd-wz-choices">
-            <legend className="kd-kiro-legend">Which Kiro account should {boardName} use?</legend>
+            <legend className="kd-kiro-legend">Which account should {boardName} use?</legend>
             <label className="kd-wz-choice" data-on={method === "identity_center"}>
               <input type="radio" name={`kiro-method-${variant}`} checked={method === "identity_center"} onChange={() => setMethod("identity_center")} />
               <span>
@@ -342,20 +424,6 @@ export function KiroConnect({
               <span>
                 <strong>AWS Builder ID</strong>
                 <small>A personal account. Free plan unless you bought Kiro Pro with this Builder ID.</small>
-              </span>
-            </label>
-            <label className="kd-wz-choice" data-on={method === "google"}>
-              <input type="radio" name={`kiro-method-${variant}`} checked={method === "google"} onChange={() => setMethod("google")} />
-              <span>
-                <strong>Google</strong>
-                <small>A personal Kiro account you sign in to with Google.</small>
-              </span>
-            </label>
-            <label className="kd-wz-choice" data-on={method === "github"}>
-              <input type="radio" name={`kiro-method-${variant}`} checked={method === "github"} onChange={() => setMethod("github")} />
-              <span>
-                <strong>GitHub</strong>
-                <small>A personal Kiro account you sign in to with GitHub.</small>
               </span>
             </label>
           </fieldset>
@@ -389,33 +457,19 @@ export function KiroConnect({
             </div>
           )}
 
-          <p className="kd-wz-fine">
-            {account?.signed_in ? `Signing in again replaces ${account.email} on ${boardName}. ` : ""}
-            {method && SOCIAL.includes(method)
-              ? "After signing in, your browser shows a page that does not load. Copy its address and paste it here."
-              : ""}
-          </p>
           <ErrorLine error={error} />
           <div className="kd-wz-actions">
-            {replacing ? (
-              <button
-                type="button"
-                className="kd-btn"
-                onClick={() => {
-                  setReplacing(false);
-                  setMethod(null);
-                  setError(null);
-                }}
-              >
-                Keep current account
-              </button>
-            ) : onSkip ? (
-              <button type="button" className="kd-btn" onClick={onSkip}>
-                Skip for now
-              </button>
-            ) : (
-              <span />
-            )}
+            <button
+              type="button"
+              className="kd-btn"
+              onClick={() => {
+                setDeviceForm(false);
+                setMethod(null);
+                setError(null);
+              }}
+            >
+              Back
+            </button>
             <button type="submit" className="kd-btn kd-btn--primary" disabled={!canSubmit}>
               {busy ? "Starting…" : method ? "Connect Kiro" : "Choose an account type"}
             </button>
@@ -429,9 +483,9 @@ export function KiroConnect({
             {loginLeft !== null && loginLeft > 0 ? `Finish within ${mmss(loginLeft)}` : "Waiting for the sign-in"}
           </p>
           <ol className="kd-wz-howto">
-            <li>Open the Kiro sign-in page and choose {method === "github" ? "GitHub" : method === "google" ? "Google" : "Google or GitHub"}.</li>
+            <li>On Kiro&apos;s sign-in page, choose Google or GitHub and sign in.</li>
             <li>
-              After you sign in, your browser goes to a page that does not load (
+              Your browser then goes to a page that does not load (
               <code>http://localhost:{login?.callback_port ?? "…"}/…</code>). That is expected.
             </li>
             <li>Copy the whole address from the address bar and paste it below.</li>
@@ -510,6 +564,7 @@ export function KiroConnect({
             className="kd-btn"
             onClick={() => {
               setReplacing(true);
+              setDeviceForm(false);
               setMethod(null);
               setLogin(null);
               setError(null);

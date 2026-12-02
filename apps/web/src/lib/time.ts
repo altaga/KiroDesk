@@ -1,4 +1,4 @@
-/** D1 stores UTC timestamps as "YYYY-MM-DD HH:MM:SS". */
+/** Cloud DB stores UTC timestamps as "YYYY-MM-DD HH:MM:SS". */
 export function parseUtc(value: string | null | undefined): Date | null {
   if (!value) return null;
   const iso = value.includes("T") ? value : `${value.replace(" ", "T")}Z`;

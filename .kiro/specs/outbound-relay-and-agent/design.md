@@ -7,7 +7,7 @@ Scope: relay transport and the agent connection loop. Board onboarding (USB setu
 ```mermaid
 flowchart LR
   B[Browser] --> BFF[Next BFF /api/desk/*]
-  BFF -->|operator bearer + X-KD-Session| W[Worker index.ts]
+  BFF -->|operator bearer + X-KD-Session| W[Cloud Relay index.ts]
   W -->|stub.fetch /proxy| DO[DeviceRelay DO, one per board]
   A[Agent desk_agent.py] -->|outbound WebSocket, X-Device-Token| W
   W -->|/connect upgrade| DO
@@ -19,7 +19,7 @@ No inbound port is opened on the board while it is paired.
 
 ## Frame protocol
 
-JSON text frames over the agent WebSocket. Frames are matched by `id` (the request id, or the Worker request id).
+JSON text frames over the agent WebSocket. Frames are matched by `id` (the request id, or the Cloud Relay request id).
 
 ```json
 // Relay -> Agent
@@ -39,7 +39,7 @@ JSON text frames over the agent WebSocket. Frames are matched by `id` (the reque
 Notes from the code:
 - If the local stream fails before the header frame, the agent sends only `{ id, end: true, error }`. The relay has no stream writer yet and resolves it as a reply without a status, so the caller gets `502` with an empty body.
 - The relay copies only `content-type` and `x-request-id` from the reply headers. The agent also forwards `cache-control`, which the relay ignores (streams get fixed `no-cache, no-transform`).
-- `HEAD` is passed by the Worker but is not in the agent's allowed methods, so it is answered `405`.
+- `HEAD` is passed by the Cloud Relay but is not in the agent's allowed methods, so it is answered `405`.
 
 ## Agent (`apps/board-agent/desk_agent.py`)
 
@@ -74,7 +74,7 @@ Notes from the code:
 ### systemd unit (`kirodesk-agent.service`)
 `After=network-online.target`, `Wants=network-online.target`, `EnvironmentFile=/etc/kiro-desk/agent.env`, `ExecStart` runs `desk_agent.py` from the project virtualenv, `Restart=always`, `RestartSec=3`, `WantedBy=multi-user.target`. The env file holds `CLOUD_RELAY_URL`, `DEVICE_TOKEN` and the operator token; values are never logged.
 
-## Worker (`apps/cloud/src/index.ts`)
+## Cloud Relay (`apps/cloud/src/index.ts`)
 
 ### `GET /v1/agent/connect` (R4)
 Handled before `requireOperator`, because the agent has no operator token.
@@ -114,13 +114,13 @@ Online state today:
 - `devices.status` and `last_seen_at` are written once, at connect (R4.5). `status` is never set back to `offline`.
 
 Proposed direction (decision open, task 18):
-- Record the time of the last frame from the agent socket in the relay, using Durable Object storage or the socket attachment (`serializeAttachment`) so it survives hibernation.
+- Record the time of the last frame from the agent socket in the relay, using relay storage or the socket attachment (`serializeAttachment`) so it survives hibernation.
 - Have the agent send a small application heartbeat on a fixed interval (for example 15 s), because protocol pings are answered by the runtime and do not wake or inform the object. A runtime auto-response (`setWebSocketAutoResponse`) with its last-response timestamp is the alternative that costs no wake-ups; its availability must be checked first.
 - `/status` and `/proxy` call `isAlive()`: open socket and last signal newer than the window. The window must exceed the heartbeat interval with margin (R8.5). A dead socket is closed and its pending requests rejected, so callers see `503 DEVICE_OFFLINE` at once.
 - Either update `devices.status` and `last_seen_at` from the same signal, or stop writing `status` and keep only `last_seen_at`.
 
 ### Revoked token retention (R9)
-`revoked_devices (token_hash PRIMARY KEY, device_id, revoked_at)` is filled when an owner removes a board (`boards.ts` `remove`, in a D1 batch with the device delete) and read on agent connect. Rows are never deleted. Options for task 20: a fixed retention (for example 90 days) removed by a scheduled Worker cron or opportunistically on connect; or keep forever (small rows, one per removed board). The trade-off is in R9.1.
+`revoked_devices (token_hash PRIMARY KEY, device_id, revoked_at)` is filled when an owner removes a board (`boards.ts` `remove`, in a Cloud DB batch with the device delete) and read on agent connect. Rows are never deleted. Options for task 20: a fixed retention (for example 90 days) removed by a scheduled Cloud Relay cron or opportunistically on connect; or keep forever (small rows, one per removed board). The trade-off is in R9.1.
 
 ## Docker emulator (`apps/board-emu`)
 - `Dockerfile`: `python:3.12-slim`, installs the API and agent requirements, copies `.kiro`, `apps/api/app`, `apps/board-agent` and the entrypoint; sets `KIRO_ENGINE_MODE=local`. No `kiro-cli` or Ollama.
@@ -148,7 +148,7 @@ Proposed direction (decision open, task 18):
 | R5.1, R5.2 | `DeviceRelay` hibernation, `/connect` | none |
 | R5.3 to R5.8 | `DeviceRelay.handleProxy`, `armTimer`, `onAgentGone` | none |
 | R5.9, R5.10, R5.11 | `DeviceRelay.fetch` | none |
-| R5.12 | Durable Object binding (`wrangler.toml`); no route maps to relay paths | none |
+| R5.12 | Relay binding (`wrangler.toml`); no route maps to relay paths | none |
 | R6.1 to R6.4 | `index.ts` `handleDeviceProxy` | none |
 | R6.5 | `http.ts` `corsHeaders` | none |
 | R6.6 | route table in `index.ts` | none |

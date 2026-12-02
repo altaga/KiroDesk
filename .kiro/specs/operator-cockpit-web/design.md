@@ -7,14 +7,14 @@ Requirement ids (`R1.1` and so on) refer to `requirements.md`. Kiro sign-in, onb
 ```mermaid
 flowchart LR
   B[Browser<br/>cockpit] -->|same origin| N[Next.js server<br/>BFF routes]
-  N -->|operator token + X-KD-Session| W[Cloudflare Worker<br/>accounts, chats, usage]
-  N -->|X-KD-Board: relay| R[Worker relay<br/>DeviceRelay]
+  N -->|operator token + X-KD-Session| W[Cloud Relay<br/>accounts, chats, usage]
+  N -->|X-KD-Board: relay| R[Cloud Relay<br/>DeviceRelay]
   R -->|outbound WebSocket| A[Board agent]
   A --> E[Edge API]
   N -.->|no X-KD-Board: dev fallback| E
 ```
 
-The browser never sees the operator token, the Worker URL or a board address. The BFF holds `KIRODESK_OPERATOR_TOKEN`, `KIRODESK_AUTH_URL` and `KIRODESK_API_URL` in server-side environment variables.
+The browser never sees the operator token, the Cloud Relay URL or a board address. The BFF holds `KIRODESK_OPERATOR_TOKEN`, `KIRODESK_AUTH_URL` and `KIRODESK_API_URL` in server-side environment variables.
 
 ## Files
 
@@ -55,7 +55,7 @@ apps/web/src/
 | Step | Check | Failure |
 |---|---|---|
 | 1 | CSRF boundary for non-read methods | `403 CSRF_*` |
-| 2 | Session token resolves to a user (15 s in-memory cache, then Worker `sessions/verify`) | `401 AUTH_REQUIRED`, `503 AUTH_UNAVAILABLE` |
+| 2 | Session token resolves to a user (15 s in-memory cache, then Cloud Relay `sessions/verify`) | `401 AUTH_REQUIRED`, `503 AUTH_UNAVAILABLE` |
 | 3 | Segments safe, path matches the allow-list | `403 FORBIDDEN_UPSTREAM_PATH` |
 | 4 | Owner-only prefixes (projects, `kiro/auth*`, agents, assets, memory, MCP servers) | `403 FORBIDDEN` |
 | 5 | Operator token present | `503 BFF_TOKEN_UNCONFIGURED` |
@@ -63,14 +63,14 @@ apps/web/src/
 | 7 | Scope `session_id` in the query; replace `session_prefix` for approvals | none |
 | 8 | Body: JSON only, `Content-Length` valid, at most 262 144 bytes; scope `session_id` in the body; set `liveKiroRun` when `mode_override !== "local"` | `415`, `400`, `413` |
 | 9 | Approval decision: caller must own the approval | `404`, `502` |
-| 10 | Run stream and `liveKiroRun`: Worker usage check | `402 CREDIT_LIMIT_REACHED`, `503` |
+| 10 | Run stream and `liveKiroRun`: Cloud Relay usage check | `402 CREDIT_LIMIT_REACHED`, `503` |
 | 11 | Fetch with a timeout (90 s, or 15 min for runs); meter the run stream | `504`, `502` |
 
 Outbound headers are created from scratch (`authorization`, `x-request-id`, `accept`, `content-type`, and `x-kd-session` for relayed calls). The client's cookie and forwarding headers are not copied.
 
 The allow-list is a list of anchored regular expressions in `bff.ts`. It covers health, Kiro status, capabilities, auth (`""`, `login`, `login/cancel`, `logout`, `usage`), MCP catalog and servers, projects, agents, workspace and file, run stream, assets, memory, workflow runs, router decide, approvals and edge metrics and files. `factory-reset` is called only by `resetBoard`, which `DELETE /api/boards/:id` uses, with the caller's session.
 
-`withUser` (`guard.ts`) is the same pipeline for the other routes: CSRF for mutating methods, session, handler. It maps `AuthBackendError` to `503 AUTH_UNAVAILABLE` and any other error to `500 INTERNAL_ERROR`. `callForUser` calls a Worker route as the user and maps its failures to safe errors.
+`withUser` (`guard.ts`) is the same pipeline for the other routes: CSRF for mutating methods, session, handler. It maps `AuthBackendError` to `503 AUTH_UNAVAILABLE` and any other error to `500 INTERNAL_ERROR`. `callForUser` calls a Cloud Relay route as the user and maps its failures to safe errors.
 
 ## Credit metering (`meter.ts`)
 
@@ -137,7 +137,7 @@ The client reads the response body line by line, keeps lines that start with `da
 | R2.4 | `bff.ts` owner-only prefixes (projects, agents, assets, memory, MCP servers) |
 | R2.5 | `bff.ts` `/api/kiro/auth` owner check |
 | R2.6 | `chats/route.ts`, `chats/[id]/route.ts`, `chats/[id]/turns/route.ts`, `usage/route.ts`, `guard.ts` |
-| R2.7 | Worker `canUseBoard` (security-hardening R4); `boards/route.ts` list |
+| R2.7 | Cloud Relay `canUseBoard` (security-hardening R4); `boards/route.ts` list |
 | R3.1 | `bff.ts` `usageExceeded` call; `meter.ts` |
 | R3.2 | `meter.ts` `meterRunStream`, `recordUsage` |
 | R3.3 | `DeskShell.tsx` top bar meter; `types.ts` `KiroBalance`, `UsageInfo` |
@@ -206,4 +206,4 @@ None in `apps/web`. `package.json` has only `dev`, `build`, `start` and `typeche
 
 ## Not in scope
 
-Kiro sign-in details (`board-kiro-login`), onboarding, pairing and removal (`board-lifecycle`), the engine, guardrails and run caps (`kiro-engine`, `hybrid-router-and-approvals`), and the Worker's account model (`security-hardening`).
+Kiro sign-in details (`board-kiro-login`), onboarding, pairing and removal (`board-lifecycle`), the engine, guardrails and run caps (`kiro-engine`, `hybrid-router-and-approvals`), and the Cloud Relay's account model (`security-hardening`).

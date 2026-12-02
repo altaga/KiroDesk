@@ -8,7 +8,7 @@ import { jsonBffError, validateCsrfBoundary } from "@/lib/bff";
 
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** The signed-in user plus the raw session token the Worker uses to identify them. */
+/** The signed-in user plus the raw session token the Cloud Relay uses to identify them. */
 export type AuthedUser = SessionUser & { sessionToken: string };
 
 export function ok(data: unknown, status = 200): NextResponse {
@@ -60,7 +60,7 @@ export async function withUser(
   }
 }
 
-/** Call a user-scoped Worker route as this user; map Worker failures to safe client errors. */
+/** Call a user-scoped Cloud Relay route as this user; map Cloud Relay failures to safe client errors. */
 export async function callForUser<T = Record<string, unknown>>(
   path: string,
   user: AuthedUser,

@@ -4,7 +4,7 @@ A board goes through one life in KiroDesk: unpaired, discovered, named, paired, 
 
 Status tags: **[built]** verified in code (and in tests where noted). **[open]** not built yet; tracked in `tasks.md`.
 
-Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src` (`boards.ts`, `index.ts`, `relay/DeviceRelay.ts`), D1 migrations `0008` to `0010`, BFF `apps/web/src/app/api/boards` and `apps/web/src/lib/bff.ts`, cockpit `apps/web/src/features/boards` and `features/desk/Inspector.tsx`, edge API `apps/api/app/kiro/kiro_login.py`.
+Components: board agent `apps/board-agent/desk_agent.py`, Cloud Relay `apps/cloud/src` (`boards.ts`, `index.ts`, `relay/DeviceRelay.ts`), Cloud DB migrations `0008` to `0010`, BFF `apps/web/src/app/api/boards` and `apps/web/src/lib/bff.ts`, cockpit `apps/web/src/features/boards` and `features/desk/Inspector.tsx`, edge API `apps/api/app/kiro/kiro_login.py`.
 
 ## R1. Lifecycle states
 
@@ -37,7 +37,7 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 
 - R4.1 WHEN an owner calls `GET /api/boards/nearby`, THE SYSTEM SHALL return unclaimed, unexpired pair requests whose network key equals the caller's, newest first, at most 10, one per `hostname|arch` pair. IF the caller is not an owner, THEN THE SYSTEM SHALL return 403. [built; untested]
 - R4.2 THE SYSTEM SHALL derive the network key as the SHA-256 of `net:` plus the IPv4 address or the IPv6 /64 prefix (IPv4-mapped IPv6 counts as IPv4). IF no valid IP is available, THEN THE SYSTEM SHALL return an empty list. [built; untested]
-- R4.3 THE SYSTEM SHALL take the caller IP from `x-vercel-forwarded-for`, else `x-real-ip`, in the BFF, and pass it to the Worker as `client_ip`. [built]
+- R4.3 THE SYSTEM SHALL take the caller IP from `x-vercel-forwarded-for`, else `x-real-ip`, in the BFF, and pass it to the Cloud Relay as `client_ip`. [built]
 - R4.4 WHEN the Discover step is open, THE SYSTEM SHALL scan every 5 seconds for (a) boards announced from the same network and (b) unpaired boards answering on the USB targets (default `http://192.168.55.1:8800` and `http://127.0.0.1:8800`, 2.5 s probe timeout), list one entry per board (network entries win over USB entries with the same label), and preselect the first. [built]
 - R4.5 THE SYSTEM SHALL NOT list a board whose setup page reports `paired = true`. [built, `findLocalBoards`]
 - R4.6 WHEN no board is found, THE SYSTEM SHALL explain the likely causes (local network permission, board online, USB cable, boot time, already paired). [built]
@@ -58,7 +58,7 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 - R6.1 WHEN an owner chooses "Pair it with a command", THE SYSTEM SHALL create the board from a name of 1 to 64 characters (`POST /v1/boards/create`), show a one-time code `KD-XXXX-XXXX` valid for 15 minutes, and show the command `desk_agent.py --pair <code> --cloud-url <control plane> --name <name> --env-file <file>`. [built]
 - R6.2 WHEN the code has expired, THE SYSTEM SHALL offer "New code", which replaces any unclaimed code of that board. [built]
 - R6.3 WHEN `desk_agent.py --pair` runs, THE SYSTEM SHALL check the code format and the cloud URL (https, or http for loopback only) before any network call, redeem the code, write the env file with mode 0600, and print the board id but never the token. [built, tested]
-- R6.4 WHEN `/v1/pairing/claim` receives a code, THE SYSTEM SHALL answer 429 after 10 failures in 15 minutes from one IP (hashed), consume the code atomically (single use, 15 minute lifetime), store only the SHA-256 of the new device token and return the token once. IF the code is invalid, expired or used, THEN THE SYSTEM SHALL return 404 `PAIRING_INVALID`. [built; agent side tested, Worker side untested]
+- R6.4 WHEN `/v1/pairing/claim` receives a code, THE SYSTEM SHALL answer 429 after 10 failures in 15 minutes from one IP (hashed), consume the code atomically (single use, 15 minute lifetime), store only the SHA-256 of the new device token and return the token once. IF the code is invalid, expired or used, THEN THE SYSTEM SHALL return 404 `PAIRING_INVALID`. [built; agent side tested, Cloud Relay side untested]
 - R6.5 WHEN the board comes online after the command, THE SYSTEM SHALL continue to the Connect Kiro step as in R5.7. [built]
 
 ## R7. Connection and visibility
@@ -72,7 +72,7 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 - R8.1 WHEN an owner chooses "Remove completely" (sidebar board Details, or the "Remove board" card in the board Details panel), THE SYSTEM SHALL ask for confirmation that lists what happens: Kiro sign-out and data deletion, pairing forgotten and setup mode, members lose access. [built]
 - R8.2 IF the caller is not an owner, THEN `DELETE /api/boards/{id}` SHALL return 403 `FORBIDDEN`. IF the id does not match the id pattern, THEN it SHALL return 404. [built; untested]
 - R8.3 BEFORE deleting anything in KiroDesk, THE SYSTEM SHALL call the board's `POST /api/kiro/auth/factory-reset` with `{"confirm":"RESET"}` through the relay, with the caller's session and a 15 second timeout. The relay SHALL check that the caller may use the board. [built]
-- R8.4 WHEN the board answers 200, THE SYSTEM SHALL remove the board in the Worker (R10) and return `{ removed, reset: true, api_key_configured }`. [built; untested]
+- R8.4 WHEN the board answers 200, THE SYSTEM SHALL remove the board in the Cloud Relay (R10) and return `{ removed, reset: true, api_key_configured }`. [built; untested]
 - R8.5 WHEN the board runs the reset, THE SYSTEM SHALL sign out of Kiro, verify the sign-out, and delete `~/.kiro/identities` (see `board-kiro-login` R5). IF the board is still signed in, THEN the edge API SHALL return 502 `KIRO_RESET_FAILED`. [built, tested]
 - R8.6 IF the board answers anything other than 200 and other than the offline cases of R9.1 (including 502 `KIRO_RESET_FAILED`, and 404 from an older edge API), THEN THE SYSTEM SHALL return 502 `BOARD_RESET_FAILED` and delete nothing, with or without `force`. [built; untested]
 - R8.7 IF the relay answers 404 `DEVICE_NOT_FOUND`, THEN THE SYSTEM SHALL return 404 `NOT_FOUND` and delete nothing. [built]
@@ -85,10 +85,10 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 - R9.1 IF the reset call times out, fails to connect, or the relay answers `DEVICE_OFFLINE`, `DEVICE_TIMEOUT`, 503 or 504, THEN THE SYSTEM SHALL treat the board as offline. [built]
 - R9.2 IF the board is offline AND the request does not carry `force=true`, THEN THE SYSTEM SHALL return 409 `BOARD_OFFLINE` and delete nothing. [built; untested]
 - R9.3 WHEN the BFF returns `BOARD_OFFLINE`, THE SYSTEM SHALL ask the owner a second time ("Remove it anyway?") and explain that the board resets itself the next time it connects. WHEN the owner agrees, THE SYSTEM SHALL repeat the request with `?force=true`. [built]
-- R9.4 WHEN the board is offline AND `force=true`, THE SYSTEM SHALL remove the board in the Worker and return `reset: false`. [built; untested]
+- R9.4 WHEN the board is offline AND `force=true`, THE SYSTEM SHALL remove the board in the Cloud Relay and return `reset: false`. [built; untested]
 - R9.5 WHEN `force=true` is sent AND the board answers, THE SYSTEM SHALL still run the reset first (R8.3). [built]
 
-## R10. Removal in the Worker
+## R10. Removal in the Cloud Relay
 
 - R10.1 WHEN `POST /v1/boards/remove` runs, THE SYSTEM SHALL in one batch insert the device's token hash into `revoked_devices`, then delete its pairing codes, usage ledger rows and board members, then delete the device. [built; untested]
 - R10.2 IF no device row was deleted, THEN THE SYSTEM SHALL return 404 `NOT_FOUND`. [built]
@@ -104,7 +104,7 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 
 ## R12. Open: removal outcome, data and housekeeping
 
-- R12.1 WHEN a board is removed, THE SYSTEM SHALL handle its chats (`chats` with that `board_id`, and their `chat_turns`) by a defined rule (delete or archive). Today the Worker leaves them. [open, decision needed]
+- R12.1 WHEN a board is removed, THE SYSTEM SHALL handle its chats (`chats` with that `board_id`, and their `chat_turns`) by a defined rule (delete or archive). Today the Cloud Relay leaves them. [open, decision needed]
 - R12.2 THE SYSTEM SHALL delete `revoked_devices` rows after a defined retention period. Today they stay forever. [open]
 - R12.3 WHEN a board was removed while offline, THE SYSTEM SHALL show "reset pending" until it has reset itself, and SHALL document how an administrator revokes its Kiro session in IAM Identity Center. [open]
 - R12.4 WHEN a removal ends, THE SYSTEM SHALL show the result: "Kiro signed out, data deleted, pairing removed", or "resets when it reconnects". Today only the optional API key warning is shown. [open]
@@ -116,14 +116,14 @@ Components: board agent `apps/board-agent/desk_agent.py`, Worker `apps/cloud/src
 
 - R13.1 THE SYSTEM SHALL store only SHA-256 hashes of device tokens and poll tokens, and SHALL return a device token once. [built]
 - R13.2 THE SYSTEM SHALL NOT log or print device tokens, poll tokens, operator tokens or session tokens, and reports about this feature SHALL write `[redacted]` for them. [built for `--pair` output; agent logs hold no tokens]
-- R13.3 THE SYSTEM SHALL reach the board only through the relay (Browser, BFF, Worker, agent, edge API), apart from the setup page on the USB link and loopback in R2. [built]
+- R13.3 THE SYSTEM SHALL reach the board only through the relay (Browser, BFF, Cloud Relay, agent, edge API), apart from the setup page on the USB link and loopback in R2. [built]
 - R13.4 IF the operator token for the BFF is missing, THEN THE SYSTEM SHALL fail the reset with `BOARD_RESET_FAILED` and delete nothing. [built]
 
 ## Open questions
 
 - Chats of a removed board: delete or archive (R12.1)? It decides what members can still read.
 - Should an owner be able to force-remove a board that answers the reset with an error (R8.6), for example an old edge API without the reset route?
-- If the poll response that carries the device token is lost after the Worker stored the new hash and deleted the request (R5.4), the board never gets its token and the device row stays. Which recovery do we want?
+- If the poll response that carries the device token is lost after the Cloud Relay stored the new hash and deleted the request (R5.4), the board never gets its token and the device row stays. Which recovery do we want?
 
 ## Reported, not verifiable in code
 
