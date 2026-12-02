@@ -10,6 +10,9 @@
   Needs PuTTY's pscp and plink on PATH. The password comes from the BOARD_PASSWORD environment variable
   and is never printed or stored. The host key is pinned (-HostKey); a different key aborts the update.
 
+  The target comes from -Board, -User, -RemoteRoot and -HostKey, or from the BOARD_HOST, BOARD_USER,
+  BOARD_ROOT and BOARD_HOSTKEY environment variables.
+
   Rollback: ./scripts/update-board.ps1 -Rollback <stamp> restores every file saved under that stamp.
 
 .EXAMPLE
@@ -24,15 +27,16 @@ param(
   [ValidateSet("api", "agent")] [string[]] $Restart = @(),
   [string] $Rollback = "",
   [switch] $DryRun,
-  [string] $Board = "192.168.55.1",
-  [string] $User = "operator",
-  [string] $RemoteRoot = "/home/operator/kirodesk",
-  [string] $HostKey = "SHA256:...",
+  [string] $Board = $env:BOARD_HOST,
+  [string] $User = $env:BOARD_USER,
+  [string] $RemoteRoot = $env:BOARD_ROOT,
+  [string] $HostKey = $env:BOARD_HOSTKEY,
   [string] $Repo = (Split-Path -Parent $PSScriptRoot)
 )
 
 $ErrorActionPreference = "Stop"
 if (-not $env:BOARD_PASSWORD) { throw "Set BOARD_PASSWORD first (it is read from the environment, never from arguments)." }
+if (-not ($Board -and $User -and $RemoteRoot -and $HostKey)) { throw "Set BOARD_HOST, BOARD_USER, BOARD_ROOT and BOARD_HOSTKEY, or pass -Board, -User, -RemoteRoot and -HostKey." }
 if ($RemoteRoot -notmatch '^/[A-Za-z0-9_./-]+$') { throw "RemoteRoot must be a plain absolute path." }
 if ($User -notmatch '^[A-Za-z0-9_.-]+$') { throw "User contains unexpected characters." }
 if ($Rollback -and $Rollback -notmatch '^\d{14}$') { throw "Rollback must be a 14-digit stamp such as 20261201093000." }

@@ -13,7 +13,7 @@
 
 .EXAMPLE
   $env:BOARD_PASSWORD = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
-  ./scripts/sync-kiro-to-board.ps1 -Board 192.168.55.1 -User operator -RemoteRoot /home/operator/kirodesk -HostKey "SHA256:..."
+  ./scripts/sync-kiro-to-board.ps1 -Board <address> -User <user> -RemoteRoot /home/<user>/kirodesk -HostKey "SHA256:..."
 #>
 param(
   [Parameter(Mandatory)] [string] $Board,
