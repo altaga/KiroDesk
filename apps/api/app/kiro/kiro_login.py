@@ -5,8 +5,11 @@ until the code is approved in a browser. This module starts that process, return
 and the link, and tracks the outcome. Kiro tokens stay in kiro-cli's own store on the board;
 nothing else from the process output is returned or logged.
 
-Device flow covers Builder ID and IAM Identity Center. Kiro ignores `--social` in this mode, so
-Google and GitHub accounts cannot be connected this way.
+Device flow covers Builder ID and IAM Identity Center. Google and GitHub use `kiro-cli login
+--social`, which opens Kiro's sign-in page and then expects the browser to come back to a listener
+on the board's loopback (`http://localhost:<port>`). The board captures the page link with a
+private `BROWSER` script instead of opening a browser; the owner signs in on their own device, then
+pastes the `localhost` address their browser ended on, and the board replays it to its own listener.
 """
 
 from __future__ import annotations
@@ -21,6 +24,9 @@ import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,6 +50,38 @@ _START_URL_RE = re.compile(START_URL_PATTERN[1:-1])
 _REGION_RE = re.compile(REGION_PATTERN[1:-1])
 
 LoginState = Literal["idle", "pending", "succeeded", "failed", "expired", "cancelled"]
+LoginMethod = Literal["builder_id", "identity_center", "google", "github"]
+SOCIAL_METHODS = ("google", "github")
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1"})
+MAX_CALLBACK_URL = 4096
+
+
+def parse_signin_url(url: str) -> int:
+    """Return the loopback port of a Kiro social sign-in link, or fail closed."""
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not (host == "kiro.dev" or host.endswith(".kiro.dev")):
+        raise ValueError("unexpected sign-in host")
+    redirect = parse_qs(parts.query).get("redirect_uri", [""])[0]
+    back = urlsplit(redirect)
+    if back.scheme != "http" or (back.hostname or "").lower() not in _LOOPBACK_HOSTS or not back.port:
+        raise ValueError("unexpected redirect_uri")
+    return back.port
+
+
+def callback_target(pasted: str, port: int) -> str:
+    """Turn the address the browser ended on into the board-local URL to replay, or fail closed."""
+    text = pasted.strip()
+    if not text or len(text) > MAX_CALLBACK_URL or any(ord(ch) < 33 for ch in text):
+        raise ValueError("invalid address")
+    parts = urlsplit(text)
+    if parts.scheme != "http" or (parts.hostname or "").lower() not in _LOOPBACK_HOSTS:
+        raise ValueError("not a localhost address")
+    if parts.port != port:
+        raise ValueError("wrong port")
+    if not parts.query or parts.username or parts.password:
+        raise ValueError("missing sign-in result")
+    return f"http://127.0.0.1:{port}{parts.path or '/'}?{parts.query}"
 
 
 def cli_argv(settings: Settings) -> list[str]:
@@ -223,23 +261,110 @@ class KiroLoginManager:
         self._url: str | None = None
         self._deadline = 0.0
         self._error: str | None = None
+        self._kind: Literal["device", "social"] = "device"
+        self._callback_port: int | None = None
+        self._social_dir: Path | None = None
         self.allow_in_tests = False
 
     def snapshot(self) -> dict[str, Any]:
         pending = self._state == "pending"
         return {
             "state": self._state,
+            "kind": self._kind,
             "code": self._code if pending else None,
             "verification_url": self._url if pending else None,
+            "callback_port": self._callback_port if pending and self._kind == "social" else None,
             "expires_in": max(0, int(self._deadline - time.monotonic())) if pending else None,
             "error": self._error,
         }
+
+    def _drop_social_dir(self) -> None:
+        if self._social_dir is not None:
+            shutil.rmtree(self._social_dir, ignore_errors=True)
+            self._social_dir = None
+
+    async def _start_social(self, settings: Settings, provider: str) -> None:
+        """Run `kiro-cli login --social` with a private BROWSER script that only records the link."""
+        folder = Path(tempfile.mkdtemp(prefix="kd-social-"))
+        folder.chmod(0o700)
+        self._social_dir = folder
+        url_file = folder / "url.txt"
+        opener = folder / "open"
+        opener.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$1\" > '{url_file}'\nexit 0\n", encoding="utf-8")
+        opener.chmod(0o700)
+        env = build_child_env(None)
+        env["PATH"] = f"{folder}:{env.get('PATH', '')}"
+        env["BROWSER"] = str(opener)
+        (folder / "xdg-open").symlink_to(opener)
+        proc = await asyncio.create_subprocess_exec(
+            *cli_argv(settings),
+            "login",
+            "--social",
+            provider,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=env,
+        )
+        self._proc = proc
+        assert proc.stdout is not None
+        started = time.monotonic()
+        while time.monotonic() - started < self._start_timeout:
+            if url_file.is_file() and url_file.stat().st_size > 0:
+                break
+            try:
+                chunk = await asyncio.wait_for(proc.stdout.read(4096), timeout=1.0)
+            except asyncio.TimeoutError:
+                continue
+            if not chunk:
+                break
+        link = url_file.read_text(encoding="utf-8").strip() if url_file.is_file() else ""
+        try:
+            self._callback_port = parse_signin_url(link)
+        except ValueError:
+            await self._kill()
+            self._drop_social_dir()
+            self._state = "failed"
+            self._error = "Kiro did not start the Google or GitHub sign-in. Retry, or use another sign-in option."
+            raise KiroEngineError(code="KIRO_LOGIN_UNAVAILABLE", message=self._error, status_code=502, retryable=True) from None
+        self._url = link
+
+    async def complete_callback(self, pasted: str) -> dict[str, Any]:
+        """Replay the browser's localhost address to the board's own kiro-cli listener."""
+        if self._state != "pending" or self._kind != "social" or self._callback_port is None:
+            raise KiroEngineError(
+                code="KIRO_LOGIN_NOT_PENDING", message="No Google or GitHub sign-in is waiting. Start again.", status_code=409
+            )
+        try:
+            target = callback_target(pasted, self._callback_port)
+        except ValueError:
+            raise KiroEngineError(
+                code="INVALID_CALLBACK",
+                message=f"Paste the whole address your browser ended on. It starts with http://localhost:{self._callback_port}/",
+                status_code=422,
+                field="url",
+            ) from None
+        try:
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=False, trust_env=False) as client:
+                await client.get(target)
+        except httpx.HTTPError:
+            raise KiroEngineError(
+                code="KIRO_CALLBACK_FAILED",
+                message="The board could not hand the sign-in back to Kiro. Start again.",
+                status_code=502,
+                retryable=True,
+            ) from None
+        for _ in range(30):
+            if self._state != "pending":
+                break
+            await asyncio.sleep(0.5)
+        return self.snapshot()
 
     async def start(
         self,
         settings: Settings,
         *,
-        method: Literal["builder_id", "identity_center"],
+        method: LoginMethod,
         start_url: str | None,
         region: str | None,
         replace: bool,
@@ -261,6 +386,18 @@ class KiroLoginManager:
                         status_code=409,
                     )
                 await _run([*cli_argv(settings), "logout"], WHOAMI_TIMEOUT_SECONDS)
+
+            self._drop_social_dir()
+            self._callback_port = None
+            if method in SOCIAL_METHODS:
+                self._kind = "social"
+                self._code = self._url = self._error = None
+                await self._start_social(settings, method)
+                self._state = "pending"
+                self._deadline = time.monotonic() + self._login_timeout
+                self._watcher = asyncio.create_task(self._watch(self._proc))  # type: ignore[arg-type]
+                return self.snapshot()
+            self._kind = "device"
 
             args = ["login", "--use-device-flow"]
             if method == "builder_id":
@@ -332,6 +469,9 @@ class KiroLoginManager:
         except asyncio.CancelledError:
             await self._kill()
             raise
+        finally:
+            if self._state != "pending":
+                self._drop_social_dir()
 
     async def cancel(self) -> dict[str, Any]:
         async with self._lock:
@@ -339,6 +479,7 @@ class KiroLoginManager:
                 self._state = "cancelled"
                 self._error = None
             await self._kill()
+            self._drop_social_dir()
             return self.snapshot()
 
     async def _kill(self) -> None:
@@ -359,10 +500,16 @@ def get_login_manager() -> KiroLoginManager:
 class KiroLoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    method: Literal["builder_id", "identity_center"] = "builder_id"
+    method: LoginMethod = "builder_id"
     start_url: str | None = Field(default=None, max_length=200, pattern=START_URL_PATTERN)
     region: str | None = Field(default=None, max_length=24, pattern=REGION_PATTERN)
     replace: bool = False
+
+
+class KiroCallbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = Field(min_length=1, max_length=MAX_CALLBACK_URL)
 
 
 router = APIRouter(prefix="/api/kiro/auth", tags=["kiro-auth"], dependencies=[Depends(require_operator)])
@@ -401,6 +548,16 @@ async def kiro_auth_login(
         settings, method=body.method, start_url=body.start_url, region=body.region, replace=body.replace
     )
     return _ok(request, {"login": login})
+
+
+@router.post("/login/callback")
+async def kiro_auth_callback(
+    request: Request,
+    body: KiroCallbackRequest,
+    manager: KiroLoginManager = Depends(get_login_manager),
+) -> dict[str, Any]:
+    """Finish a Google or GitHub sign-in with the localhost address the browser ended on."""
+    return _ok(request, {"login": await manager.complete_callback(body.url)})
 
 
 @router.post("/login/cancel")

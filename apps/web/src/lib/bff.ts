@@ -11,6 +11,7 @@ const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/api\/kiro\/auth$/,
   /^\/api\/kiro\/auth\/login$/,
   /^\/api\/kiro\/auth\/login\/cancel$/,
+  /^\/api\/kiro\/auth\/login\/callback$/,
   /^\/api\/kiro\/auth\/logout$/,
   /^\/api\/kiro\/auth\/usage$/,
   /^\/api\/kiro\/capabilities$/,
@@ -229,7 +230,8 @@ export async function proxyToEdgeApi(
   if (upstreamPath.startsWith("/api/kiro/auth") && user.role !== "owner") {
     const method = request.method.toUpperCase();
     const memberRead = method === "GET" && (upstreamPath === "/api/kiro/auth" || upstreamPath === "/api/kiro/auth/usage");
-    let memberConnect = method === "POST" && upstreamPath === "/api/kiro/auth/login/cancel";
+    let memberConnect =
+      method === "POST" && (upstreamPath === "/api/kiro/auth/login/cancel" || upstreamPath === "/api/kiro/auth/login/callback");
     if (method === "POST" && upstreamPath === "/api/kiro/auth/login") {
       const body = (await request.clone().json().catch(() => null)) as { replace?: unknown } | null;
       memberConnect = Boolean(body) && body?.replace !== true;

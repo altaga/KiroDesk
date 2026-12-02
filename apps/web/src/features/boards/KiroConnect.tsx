@@ -25,6 +25,9 @@ export interface KiroAccount {
 
 interface KiroLogin {
   state: "idle" | "pending" | "succeeded" | "failed" | "expired" | "cancelled";
+  /** device: code to approve; social: Google/GitHub page, then paste the localhost address. */
+  kind?: "device" | "social";
+  callback_port?: number | null;
   code: string | null;
   verification_url: string | null;
   expires_in: number | null;
@@ -41,7 +44,8 @@ interface KiroPlan {
   resets_on?: string | null;
 }
 
-type Method = "builder_id" | "identity_center";
+type Method = "builder_id" | "identity_center" | "google" | "github";
+const SOCIAL: Method[] = ["google", "github"];
 
 // Same rules as the board API (apps/api/app/kiro/kiro_login.py).
 const START_URL_RE = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/#-]*)?$/;
@@ -104,6 +108,7 @@ export function KiroConnect({
   const [startUrl, setStartUrl] = useState("");
   const [region, setRegion] = useState("us-east-1");
   const [replacing, setReplacing] = useState(false);
+  const [callbackUrl, setCallbackUrl] = useState("");
   const [unreachable, setUnreachable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,7 +205,8 @@ export function KiroConnect({
 
   const orgUrlOk = START_URL_RE.test(startUrl.trim());
   const orgRegionOk = REGION_RE.test(region.trim());
-  const canSubmit = !busy && (method === "builder_id" || (method === "identity_center" && orgUrlOk && orgRegionOk));
+  const canSubmit =
+    !busy && (method === "builder_id" || (method !== null && SOCIAL.includes(method)) || (method === "identity_center" && orgUrlOk && orgRegionOk));
 
   async function start(e: React.FormEvent) {
     e.preventDefault();
@@ -209,9 +215,7 @@ export function KiroConnect({
     setError(null);
     const replace = Boolean(account?.signed_in);
     const body =
-      method === "builder_id"
-        ? { method, replace }
-        : { method, start_url: startUrl.trim(), region: region.trim(), replace };
+      method === "identity_center" ? { method, start_url: startUrl.trim(), region: region.trim(), replace } : { method, replace };
     if (method === "identity_center") {
       try {
         window.localStorage.setItem(ORG_STORE, JSON.stringify({ start_url: startUrl.trim(), region: region.trim() }));
@@ -229,6 +233,31 @@ export function KiroConnect({
     setLoginDeadline(Date.now() + (res.data.login.expires_in ?? 600) * 1000);
   }
 
+  async function finishSocial(e: React.FormEvent) {
+    e.preventDefault();
+    if (!callbackUrl.trim()) return;
+    setBusy(true);
+    setError(null);
+    const res = await boardCall<{ login: KiroLogin }>(boardId, "kiro/auth/login/callback", {
+      method: "POST",
+      body: JSON.stringify({ url: callbackUrl.trim() }),
+    });
+    setBusy(false);
+    if (!res?.ok || !res.data) {
+      setError(res?.error?.message ?? "The sign-in could not be finished.");
+      return;
+    }
+    setCallbackUrl("");
+    const next = res.data.login;
+    if (next.state !== "pending") {
+      setLogin(next);
+      setLoginDeadline(null);
+      void load();
+      if (next.state === "succeeded") onChangedRef.current?.();
+      else setError(next.error ?? "Kiro did not complete the sign-in. Start again.");
+    }
+  }
+
   async function cancel() {
     await boardCall(boardId, "kiro/auth/login/cancel", { method: "POST", body: "{}" });
     setLogin(null);
@@ -237,7 +266,8 @@ export function KiroConnect({
   }
 
   const loginUrl = login?.verification_url && /^https:\/\//.test(login.verification_url) ? login.verification_url : null;
-  const pending = login?.state === "pending" && Boolean(login.code);
+  const social = login?.state === "pending" && login.kind === "social";
+  const pending = login?.state === "pending" && (Boolean(login.code) || social);
   const connected = Boolean(account?.signed_in) && !replacing && !pending;
   const showForm = Boolean(account) && !pending && (!account?.signed_in || replacing);
   const freePlan = Boolean(plan?.available && /free/i.test(plan.plan ?? ""));
@@ -314,6 +344,20 @@ export function KiroConnect({
                 <small>A personal account. Free plan unless you bought Kiro Pro with this Builder ID.</small>
               </span>
             </label>
+            <label className="kd-wz-choice" data-on={method === "google"}>
+              <input type="radio" name={`kiro-method-${variant}`} checked={method === "google"} onChange={() => setMethod("google")} />
+              <span>
+                <strong>Google</strong>
+                <small>A personal Kiro account you sign in to with Google.</small>
+              </span>
+            </label>
+            <label className="kd-wz-choice" data-on={method === "github"}>
+              <input type="radio" name={`kiro-method-${variant}`} checked={method === "github"} onChange={() => setMethod("github")} />
+              <span>
+                <strong>GitHub</strong>
+                <small>A personal Kiro account you sign in to with GitHub.</small>
+              </span>
+            </label>
           </fieldset>
 
           {method === "identity_center" && (
@@ -346,10 +390,10 @@ export function KiroConnect({
           )}
 
           <p className="kd-wz-fine">
-            {account?.signed_in
-              ? `Signing in again replaces ${account.email} on ${boardName}. `
+            {account?.signed_in ? `Signing in again replaces ${account.email} on ${boardName}. ` : ""}
+            {method && SOCIAL.includes(method)
+              ? "After signing in, your browser shows a page that does not load. Copy its address and paste it here."
               : ""}
-            Kiro accounts that sign in with Google or GitHub cannot be connected from here.
           </p>
           <ErrorLine error={error} />
           <div className="kd-wz-actions">
@@ -379,7 +423,50 @@ export function KiroConnect({
         </form>
       )}
 
-      {pending && login?.code && (
+      {social && (
+        <form onSubmit={(e) => void finishSocial(e)} noValidate className="kd-kiro-form">
+          <p className="kd-wz-meta" aria-live="polite">
+            {loginLeft !== null && loginLeft > 0 ? `Finish within ${mmss(loginLeft)}` : "Waiting for the sign-in"}
+          </p>
+          <ol className="kd-wz-howto">
+            <li>Open the Kiro sign-in page and choose {method === "github" ? "GitHub" : method === "google" ? "Google" : "Google or GitHub"}.</li>
+            <li>
+              After you sign in, your browser goes to a page that does not load (
+              <code>http://localhost:{login?.callback_port ?? "…"}/…</code>). That is expected.
+            </li>
+            <li>Copy the whole address from the address bar and paste it below.</li>
+          </ol>
+          <div className="kd-wz-inline">
+            {loginUrl && (
+              <a className="kd-btn kd-btn--primary" href={loginUrl} target="_blank" rel="noopener noreferrer">
+                Open sign-in page
+              </a>
+            )}
+          </div>
+          <label className="kd-wz-field">
+            <span>Address your browser ended on</span>
+            <input
+              className="input mono"
+              value={callbackUrl}
+              placeholder={`http://localhost:${login?.callback_port ?? 3128}/?code=…`}
+              onChange={(e) => setCallbackUrl(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
+          <ErrorLine error={error} />
+          <div className="kd-wz-actions">
+            <button type="button" className="kd-btn" onClick={() => void cancel()}>
+              Cancel sign-in
+            </button>
+            <button type="submit" className="kd-btn kd-btn--primary" disabled={busy || !callbackUrl.trim()}>
+              {busy ? "Finishing…" : "Finish sign-in"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {pending && !social && login?.code && (
         <>
           <CodeBoxes code={login.code} label="Kiro sign-in code" />
           <p className="kd-wz-meta" aria-live="polite">
