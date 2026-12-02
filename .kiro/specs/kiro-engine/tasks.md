@@ -54,7 +54,7 @@ Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–2
 
 ## Open
 
-- [ ] 13. Shared guard rule table and parity test (single owner of the guardrails and hook parity gap; `hybrid-router-and-approvals` R3.7 and task 16 reference it)
+- [ ] 13. Shared guard rule table and parity test (single owner of the guardrails and hook parity gap; `hybrid-router-and-approvals` R3.7 and task 16 reference it). Progress 2026-12-02 (`d845d03`): `.kiro/hooks/guard.py` now blocks every recursive delete form that `guardrails.py` blocks (`rm -r/-R/--recursive`, `--no-preserve-root`, `find -delete`, `find -exec rm`, `git clean -d`, `shutil.rmtree`, `rimraf`, `Remove-Item -Recurse`) plus `su`/`doas`/`pkexec`, and fails closed on a payload that is not JSON. Still open: one shared rule table and an automated parity test.
   - Close the differences listed in design §7 (`git push` to `main|master`, `systemctl stop|disable|mask` of core services, `su|doas|pkexec`, `--no-preserve-root`, split `rm` flags, `dd if=`, fork bomb, `zsh|dash` pipes).
   - One stdlib-only rule table under `.kiro/hooks/`, read by `guard.py` and `guardrails.py`; a test runs every rule through both and also checks `guard.py` exits 2. Hook files are changed by the operator, not by an agent session.
   - _Requirements: R7.4, R7.5_
