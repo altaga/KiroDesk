@@ -16,3 +16,4 @@ demo-app
 **/*.tsbuildinfo
 **/*.db
 **/data
+.kiro/steering/board-access.md
