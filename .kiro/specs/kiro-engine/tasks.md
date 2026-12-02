@@ -1,6 +1,8 @@
 # Implementation Tasks — Kiro Engine (`app/kiro/`)
 
-Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–20 are open.
+Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–20 are open. Tasks 13 (guard rule parity), 16 (sandbox status in the cockpit) and 18 (approval-resume run accounting) are the single owners of those gaps; `hybrid-router-and-approvals` and `operator-cockpit-web` reference them.
+
+## Done
 
 - [x] 1. Engine mode type and settings
   - `EngineMode` (`local`, `kiro_cli`) in `types.py`; `config.py` loads `KIRO_ENGINE_MODE` (default `local`), caps, trust tools, sandbox, timeouts with fail-closed validators.
@@ -39,8 +41,8 @@ Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–2
   - _Requirements: R5.2–R5.6_
 
 - [x] 10. Run caps
-  - `SessionRunGuard` per session and per account per UTC day, persisted to `run-guard.json`, `local` uncounted.
-  - _Requirements: R6.1, R6.2, R6.3, R6.5_
+  - `SessionRunGuard` per session and per account per UTC day, persisted to `run-guard.json`, `local` uncounted. `KIRO_MAX_RUNS_PER_SESSION` and `KIRO_MAX_RUNS_PER_DAY` default to 0 (no cap, runs still counted, `remaining()` is `None`); a positive value turns the cap on; tests in `tests/test_run_caps.py`.
+  - _Requirements: R6.1, R6.2, R6.3, R6.5, R6.6, R6.7_
 
 - [x] 11. Guard hooks
   - `ensure_security_hooks` verifies the default workspace, installs and repairs project copies, raises `KIRO_GUARD_MISSING`; `guard.py` exits 2 on a match; audit hook writes `.kiro/audit/tools.jsonl` (confirmed on the board 2026-11-30).
@@ -50,7 +52,9 @@ Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–2
   - `specs_fs.py` path-safe listing and read (`INVALID_KIRO_PATH`); `_stream_local_ollama` with telemetry answers and `LOCAL_LLM_UNAVAILABLE`; workflow name check and `acp.py` run history.
   - _Requirements: R10.1–R10.3, R11.1–R11.3, R12.1–R12.4_
 
-- [ ] 13. Shared guard rule table and parity test
+## Open
+
+- [ ] 13. Shared guard rule table and parity test (single owner of the guardrails and hook parity gap; `hybrid-router-and-approvals` R3.7 and task 16 reference it)
   - Close the differences listed in design §7 (`git push` to `main|master`, `systemctl stop|disable|mask` of core services, `su|doas|pkexec`, `--no-preserve-root`, split `rm` flags, `dd if=`, fork bomb, `zsh|dash` pipes).
   - One stdlib-only rule table under `.kiro/hooks/`, read by `guard.py` and `guardrails.py`; a test runs every rule through both and also checks `guard.py` exits 2. Hook files are changed by the operator, not by an agent session.
   - _Requirements: R7.4, R7.5_
@@ -63,16 +67,16 @@ Tasks 1–12 were checked against the code and tests on 2026-11-30. Tasks 13–2
   - With `KIRO_SANDBOX=true`, terminate and raise `KIRO_SANDBOX_INACTIVE` when the status is not active. Decide whether a missing status before the first tool call also fails, and update R8.3.
   - _Requirements: R8.3_
 
-- [ ] 16. Show the sandbox status in the cockpit
-  - Run details show the backend and network mode, or "Not sandboxed".
+- [ ] 16. Show the sandbox status in the cockpit (single owner; `operator-cockpit-web` R6.7 and task 14 reference it)
+  - Run details show the backend and network mode, or "Not sandboxed". Depends on task 14.
   - _Requirements: R8.4_
 
 - [ ] 17. Runner test for `--sandbox` with a fake kiro-cli
   - Stub `create_subprocess_exec` with `KIRO_SANDBOX=true` and assert the spawned argv contains `--sandbox` (and omits it when false). Today only `build_kiro_argv` is tested directly.
   - _Requirements: R3.6, R8.1_
 
-- [ ] 18. Decide run accounting for multi-approval tasks
-  - With `KIRO_MAX_RUNS_PER_SESSION=3`, the first run and two approvals use every slot and the third approval is refused. Operator chooses option A, B or C from design §6; then implement it, update R6.4 and the default, and add a test with three approvals in one session.
+- [ ] 18. Decide run accounting for multi-approval tasks (single owner; `hybrid-router-and-approvals` R4.9 and task 17 reference it)
+  - Matters only when an operator sets a cap above 0. With `KIRO_MAX_RUNS_PER_SESSION=3`, the first run and two approvals use every slot and the third approval is refused. Operator chooses option A, B or C from design §6 (option A, a higher default, no longer applies because the default is 0); then implement it, update R6.4, and add a test with three approvals in one session and a cap of 3.
   - _Requirements: R6.4_
 
 - [ ] 19. Do not spend a cap slot on a rejected approval

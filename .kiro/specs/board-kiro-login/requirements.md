@@ -4,7 +4,11 @@ Each board runs `kiro-cli` with its own Kiro session, and every KiroDesk user wh
 
 Status tags: **[built]** verified in code and, where noted, in tests. **[open]** not built yet; tracked in `tasks.md`.
 
-Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `POST /login`, `POST /login/cancel`, `POST /logout`, `GET /usage`, `POST /factory-reset`.
+Components: edge API `apps/api/app/kiro/kiro_login.py`; BFF `apps/web/src/lib/bff.ts`; cockpit `apps/web/src/features/boards/KiroConnect.tsx`, `KiroSignInBanner.tsx`, `BoardWizard.tsx`, `features/desk/Inspector.tsx`, `DeskShell.tsx`. Tests: `apps/api/tests/test_kiro_login.py`, `test_kiro_usage.py`, `test_kiro_social_login.py`.
+
+Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `POST /login`, `POST /login/cancel`, `POST /login/callback`, `POST /logout`, `GET /usage`, `POST /factory-reset`.
+
+Related: `operator-cockpit-web` (top bar, role checks), `board-lifecycle` (wizard, board removal).
 
 ## R1. Onboarding includes Kiro
 
@@ -12,13 +16,14 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 - R1.2 WHEN the board already has a Kiro session, THE SYSTEM SHALL show the account email, account kind, plan and credits left, and offer "Use another account" and "Continue". [built]
 - R1.3 WHEN the owner chooses "Skip for now", or the board does not answer the status call, THE SYSTEM SHALL move to "Ready" and list Kiro as not connected. [built]
 - R1.4 IF a run needs Kiro AND the board has neither `KIRO_API_KEY` nor a kiro-cli session, THEN THE SYSTEM SHALL refuse the run with `401 KIRO_AUTH_MISSING` before any process starts. [built, `runner.py`]
-- R1.5 IF a run is refused with `KIRO_AUTH_MISSING`, THEN THE SYSTEM SHALL show an owner a "Connect Kiro" action, and show a member a message to ask an owner. [open]
+- R1.5 IF a run is refused with `KIRO_AUTH_MISSING`, THEN THE SYSTEM SHALL show the signed-in user (owner or member, because members may connect a board that has no account, R6.2) a "Connect Kiro" action that opens the sign-in card. [open]
+- R1.6 WHILE the selected board is online AND `GET /api/kiro/auth` reports `signed_in = false`, THE SYSTEM SHALL show a banner above the chat, "Kiro is not signed in on <board>", with a "Sign in to Kiro" button that opens the sign-in card in a dialog. THE SYSTEM SHALL hide the banner when the board reports an account, while the status is unknown or the call fails, and re-check it when the dialog closes. It SHALL be shown to owners and members. [built, `KiroSignInBanner.tsx`; no web test runner]
 
-## R2. Sign-in from the cockpit (device flow)
+## R2. Sign-in from the cockpit (device flow and social)
 
 - R2.1 WHEN an owner starts a sign-in with `method = builder_id`, THE SYSTEM SHALL run `kiro-cli login --use-device-flow --license free`. [built, tested]
 - R2.2 WHEN an owner starts a sign-in with `method = identity_center`, THE SYSTEM SHALL run `kiro-cli login --use-device-flow --license pro --identity-provider <start_url> --region <region>`. IF `start_url` or `region` is missing, THEN THE SYSTEM SHALL return `422 VALIDATION_ERROR` naming the field and start no process. [built, tested]
-- R2.3 IF the request has an unknown field, a method other than `builder_id` or `identity_center`, a `start_url` that is not an `https://` URL of the allowed pattern, or a `region` outside the allowed pattern, THEN THE SYSTEM SHALL return `422` and start no process. [built, tested]
+- R2.3 IF the request has an unknown field, a method other than `builder_id`, `identity_center`, `google` or `github`, a `start_url` that is not an `https://` URL of the allowed pattern, or a `region` outside the allowed pattern, THEN THE SYSTEM SHALL return `422` and start no process. [built, tested]
 - R2.4 WHEN the login process prints a code and a verification URL within 20 seconds, THE SYSTEM SHALL return `state = pending` with only the code, the URL and the seconds left. IF it does not, THEN THE SYSTEM SHALL kill the process, set `state = failed` and return `502 KIRO_LOGIN_UNAVAILABLE` (retryable). [built, tested]
 - R2.5 WHILE a sign-in is pending, THE SYSTEM SHALL answer a new start request with the current snapshot and start no second process. [built, tested]
 - R2.6 WHEN the login process exits 0, THE SYSTEM SHALL set `succeeded`; WHEN it exits non-zero, `failed`; WHEN 10 minutes pass, kill it and set `expired`; WHEN an owner cancels, kill it and set `cancelled`. THE SYSTEM SHALL return the code and URL only while the state is `pending`. [built, tested except cancel through HTTP]
@@ -26,6 +31,15 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 - R2.8 WHILE a sign-in is pending, THE SYSTEM SHALL show the code, a countdown, a copy button, a cancel button and an "Open sign-in page" link that is rendered only when the URL starts with `https://`. [built]
 - R2.9 WHEN the sign-in view opens, THE SYSTEM SHALL offer one "Sign in with Kiro" button and a secondary "Use AWS Builder ID or an organization" control. The secondary form SHALL list "Organization" first and "AWS Builder ID" second with neither selected, and keep its submit button disabled until a method is chosen and, for Organization, the start URL and region match the same patterns as the API. [built]
 - R2.10 WHEN an owner starts an Organization sign-in, THE SYSTEM SHALL store the start URL and region (not secrets) in `localStorage` and prefill them next time. [built]
+- R2.11 WHEN a sign-in starts with `method = google` or `github`, THE SYSTEM SHALL run `kiro-cli login --social <provider>` without a shell, with stdin closed, with `build_child_env(None)`, and with `BROWSER` and an `xdg-open` link pointing at a private script in a new `kd-social-*` temporary folder (mode `0700`) that only writes the link it receives to a file. THE SYSTEM SHALL open no browser on the board. [built]
+- R2.12 WHEN the link file appears within 20 seconds, THE SYSTEM SHALL accept it only if it is `https` on `kiro.dev` or a subdomain and its `redirect_uri` is `http` on `localhost` or `127.0.0.1` with an explicit port. THE SYSTEM SHALL then return `state = pending` with `verification_url` and `callback_port` (the port is returned only while a social sign-in is pending). IF the link is missing or fails the check, THEN THE SYSTEM SHALL kill the process, set `failed` and return `502 KIRO_LOGIN_UNAVAILABLE` (retryable). [built, tested: `parse_signin_url` in `test_kiro_social_login.py`]
+- R2.13 WHEN `POST /api/kiro/auth/login/callback` receives `{url}` (unknown fields refused, 1 to 4096 characters) AND a social sign-in is pending, THE SYSTEM SHALL accept the address only if it is `http` on `localhost` or `127.0.0.1` with the captured port, has a query, has no user name or password and no character below code 33, then request `http://127.0.0.1:<port><path>?<query>` once from the board with no redirects, no proxy from the environment and a 10 second timeout. [built, tested: `callback_target`]
+- R2.14 IF no social sign-in is pending, THEN THE SYSTEM SHALL answer `/login/callback` with `409 KIRO_LOGIN_NOT_PENDING` and make no request. [built, tested]
+- R2.15 IF the pasted address fails the R2.13 check, THEN THE SYSTEM SHALL answer `422 INVALID_CALLBACK` with `field = url` and make no request. [built, tested at the `callback_target` level]
+- R2.16 IF the request to the board's listener fails, THEN THE SYSTEM SHALL answer `502 KIRO_CALLBACK_FAILED` (retryable). [built]
+- R2.17 WHEN the callback was replayed, THE SYSTEM SHALL wait up to 15 seconds for the sign-in to leave `pending` and return the current snapshot. [built]
+- R2.18 WHEN a social sign-in ends (success, failure, expiry or cancel), THE SYSTEM SHALL delete its temporary folder. [built]
+- R2.19 WHILE a social sign-in is pending, THE SYSTEM SHALL show Kiro's sign-in link, the steps (choose Google or GitHub on Kiro's page, expect a `localhost` page that does not load, copy the address bar), a paste field, "Finish sign-in" (posts `{url}` to `login/callback`) and "Cancel sign-in". The main "Sign in with Kiro" button SHALL start `method = google`, because Kiro's page offers the provider choice. [built]
 
 ## R3. Account status, replacing and signing out
 
@@ -60,8 +74,8 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 ## R6. Safety
 
 - R6.1 IF a request to any `/api/kiro/auth*` route lacks a valid operator token, THEN THE SYSTEM SHALL return `401` before parsing the body. [built, tested for status, usage and factory-reset]
-- R6.2 IF a non-owner calls any `/api/kiro/auth*` path through the BFF, including `GET`, THEN THE SYSTEM SHALL return `403 FORBIDDEN`. Members therefore see no Kiro account information. [built; no automated test]
-- R6.3 THE SYSTEM SHALL list `/api/kiro/auth`, `/login`, `/login/cancel`, `/logout` and `/usage` in the BFF allow-list and no other `/api/kiro/auth*` path. [built]
+- R6.2 WHEN a non-owner calls a `/api/kiro/auth*` path through the BFF, THE SYSTEM SHALL allow only `GET /api/kiro/auth`, `GET /api/kiro/auth/usage`, `POST /api/kiro/auth/login/cancel`, `POST /api/kiro/auth/login/callback`, and `POST /api/kiro/auth/login` when its JSON body parses and does not have `replace: true`. THE SYSTEM SHALL answer every other method and path (`/logout`, `/factory-reset`, a login with `replace: true` or an unparseable body) with `403 FORBIDDEN`. The edge API refuses a sign-in over an existing account without `replace` (R3.3), so a member can connect a board only when it has no account. [built; no automated test]
+- R6.3 THE SYSTEM SHALL list exactly `/api/kiro/auth`, `/login`, `/login/cancel`, `/login/callback`, `/logout` and `/usage` in the BFF allow-list and no other `/api/kiro/auth*` path. [built]
 - R6.4 THE SYSTEM SHALL return from kiro-cli only the code, URL, email, provider, account type, organization start URL, region and plan figures, and SHALL NOT return or log tokens or raw output. [built]
 - R6.5 THE SYSTEM SHALL start kiro-cli without a shell and with `build_child_env(None)`, so `KIRO_API_KEY` and unrelated secrets are not passed. [built]
 - R6.6 IF output parsing fails or a timeout occurs, THEN THE SYSTEM SHALL fail closed: no code or URL is invented, and the state becomes `failed` or the balance `available = false`. [built, tested]
@@ -70,7 +84,7 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 
 ## R7. Known limits
 
-- R7.1 WHEN an owner presses "Sign in with Kiro", THE SYSTEM SHALL start `kiro-cli login --social`, open the returned `kiro.dev` page in a new tab, and ask the owner to paste back the `localhost` address the browser ends on. The pasted-address path covers Google and GitHub; AWS Builder ID and Organization use the device flow. [built]
+- R7.1 WHEN a user presses "Sign in with Kiro", THE SYSTEM SHALL use the social flow of R2.11 to R2.19: open the returned `kiro.dev` page in a new tab and ask the user to paste back the `localhost` address the browser ends on. Google and GitHub need no SSH access to the board. AWS Builder ID and Organization use the device flow. [built]
 - R7.2 THE SYSTEM SHALL document whether `kiro-cli logout` revokes the session at AWS or only deletes the local copy, and how an administrator revokes a board's access in IAM Identity Center. [open]
 
 ## Findings from the board (kiro-cli 3.5.0)
@@ -84,6 +98,7 @@ Edge routes (all under `/api/kiro/auth`, operator-token protected): `GET ""`, `P
 
 ## Open questions
 
-- Does `kiro-cli logout` revoke the session at AWS? (R7.2)
-- Should members see a connected / not connected flag without the email? Today the BFF hides everything under `/api/kiro/auth` from them (R6.2). Changing that is a scope decision for the owner.
-- On kiro-cli 3.8.1, `login --social google` and `login` with no arguments produce the same kind of `app.kiro.dev/signin` link, so the provider is chosen on Kiro's page. Choosing Builder ID or Organization on that page from a remote board is not verified (R7.1).
+- Q1. Does `kiro-cli logout` revoke the session at AWS? (R7.2)
+- Q2. Members now read `GET /api/kiro/auth` (the account email and plan included) and `/usage`. Should they see only a connected / not connected flag without the email? (R6.2, task 23)
+- Q3. Should members be allowed to connect a board that has no account at all, or should the banner (R1.6) tell them to ask an owner? Code allows connecting today.
+- Q4. On kiro-cli 3.8.1, `login --social google` and `login` with no arguments produce the same kind of `app.kiro.dev/signin` link, so the provider is chosen on Kiro's page. Choosing Builder ID or Organization on that page from a remote board is not verified (R7.1).

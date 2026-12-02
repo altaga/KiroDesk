@@ -11,7 +11,9 @@ This spec covers four parts of the edge API (`apps/api`) and the cockpit and BFF
 
 Engine mode selection, run caps, grants and the command line are specified in `kiro-engine`; this spec refers to those requirements instead of repeating them.
 
-Status tags: untagged requirements are implemented and checked against the code. **[tested]** means a test covers it (file named in `design.md`). **[open]** means the code does not do it yet; each has an open task in `tasks.md`.
+Status tags: untagged requirements are implemented and checked against the code (`[built]`). **[tested]** means a test covers it (file named in `design.md`). **[open]** means the code does not do it yet; each has an open task in `tasks.md`. **[removed]** keeps a withdrawn requirement for history.
+
+Related: `workspace-files-and-preview` (file writes, uploads, app preview, `bulk_delete`), `operator-cockpit-web` (BFF), `kiro-engine` (run caps, grants).
 
 Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta }`. Every `/api/*` route in this spec requires the operator token and returns `401` before the body or query is parsed.
 
@@ -27,7 +29,7 @@ Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta 
 - R1.5 THE SYSTEM SHALL treat the decision as advice: `POST /api/router/decide` SHALL NOT start a run or change run state, and the mode of a run SHALL come only from the run request and the board ceiling.
 - R1.6 IF a run asks for `mode_override = kiro_cli` AND the board's `KIRO_ENGINE_MODE` is `local`, THEN THE SYSTEM SHALL reject it with `403 KIRO_MODE_FORBIDDEN`. A run MAY always ask for `local` (see `kiro-engine` R1.3, R1.4). [tested]
 - R1.7 WHEN a `local` run asks about board health (see `kiro-engine` R11.1), THE SYSTEM SHALL answer from live telemetry with `credits_used = 0`, without calling the model.
-- R1.8 WHEN the BFF forwards a run whose `mode_override` is anything other than `local` (including none), THE SYSTEM SHALL count it as a live Kiro run for the monthly credit check.
+- R1.8 [removed 2026-12-02: KiroDesk sets no credit limit, so the BFF has no monthly credit check and `liveKiroRun` drives nothing (see `operator-cockpit-web` R3.1). Runs spend the credits of the Kiro account signed in on the board.] Formerly: the BFF counted a run with any `mode_override` other than `local` as a live Kiro run for the monthly credit check. [removed]
 - R1.9 IF a `/api/router/decide` body has an unknown field, an empty or over-long prompt (1 to 16000 characters), more than 100 history messages, a history role other than `system`, `user` or `assistant`, or `max_history_chars` outside 256 to 32000, THEN THE SYSTEM SHALL return `422`. [partly tested]
 - R1.10 **[open]** WHEN the cockpit starts a run, THE SYSTEM SHALL show the operator the routing decision and its reason, as "answered locally, 0 cr" or "sent to Kiro".
 
@@ -45,7 +47,7 @@ Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta 
 
 - R3.1 WHEN `evaluate_action(tool, target)` runs, THE SYSTEM SHALL lower-case and trim the tool, and test every blocked rule against the target and against `"<tool> <target>"` before any other rule.
 - R3.2 IF a blocked rule matches, THEN THE SYSTEM SHALL return `risk = blocked`, `matched_rule` set, and the reason "Action blocked by safety guardrail (<rule>)." A blocked verdict SHALL win over a safe tool name. [tested]
-- R3.3 THE SYSTEM SHALL block these classes: recursive or forced `rm` (including split and long flags), `--no-preserve-root`, `sudo`, `su`, `doas`, `pkexec`, `mkfs`, `fdisk`, `parted`, `wipefs`, `dd if=`, `dd ... of=/dev/`, redirects to `/dev/sd*`, `/dev/nvme*` and `/dev/mmcblk*`, `shutdown`, `reboot`, `halt`, `poweroff`, `curl` or `wget` piped into a shell, the fork bomb, world-writable `chmod` on an absolute path, the cloud metadata address `169.254.169.254`, `git push` with `--force` or `-f`, reading secret files (`.env`, `id_rsa`, `id_ed25519`, `.pem`, `credentials`, `.aws/`, `.ssh/`), and `env` or `printenv` dumps. [tested for the main classes]
+- R3.3 THE SYSTEM SHALL block these classes: recursive or forced `rm` (including split and long flags), `--no-preserve-root`, bulk deletes (`bulk_delete`: recursive `rm` in any flag form, `find -delete`, `find -exec rm`, `git clean -d`, `shutil.rmtree`, `rimraf`, `Remove-Item -Recurse`; see `workspace-files-and-preview` R3.5), `sudo`, `su`, `doas`, `pkexec`, `mkfs`, `fdisk`, `parted`, `wipefs`, `dd if=`, `dd ... of=/dev/`, redirects to `/dev/sd*`, `/dev/nvme*` and `/dev/mmcblk*`, `shutdown`, `reboot`, `halt`, `poweroff`, `curl` or `wget` piped into a shell, the fork bomb, world-writable `chmod` on an absolute path, the cloud metadata address `169.254.169.254`, `git push` with `--force` or `-f`, reading secret files (`.env`, `id_rsa`, `id_ed25519`, `.pem`, `credentials`, `.aws/`, `.ssh/`), and `env` or `printenv` dumps. [tested for the main classes]
 - R3.4 WHEN the tool is `read`, `list`, `glob`, `grep`, `health` or `status` AND no blocked rule matched, THE SYSTEM SHALL return `risk = safe`. [tested]
 - R3.5 WHEN the tool is `patch`, `write`, `edit`, `delete`, `deploy`, `install`, `run`, `bash`, `shell` or `exec` AND no blocked rule matched, THE SYSTEM SHALL return `risk = requires_approval`. Ordinary commands such as `npm test`, `git status` and `rm build/output.log` SHALL fall here. [tested]
 - R3.6 IF the tool is not in either list, THEN THE SYSTEM SHALL return `requires_approval` (fail closed). [tested]
@@ -62,7 +64,7 @@ Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta 
 - R4.6 IF an approve token is not `fs_write`, `execute_bash`, `@server` or `@server/tool`, THEN THE SYSTEM SHALL reject the run with `400 INVALID_APPROVAL_TOKEN`. IF it is `execute_bash` AND `KIRO_ALLOW_SHELL_APPROVAL` is false (the default), THEN THE SYSTEM SHALL reject the run with `403 SHELL_APPROVAL_DISABLED`. [tested]
 - R4.7 WHEN a prompt has no `approve_token`, THE SYSTEM SHALL show "The board refuses this action: <blocked_reason>" (or "This action cannot be approved remotely." when there is no reason) and SHALL render the "Allow once" button disabled. A question prompt (`interaction_type` other than `tool_approval`) SHALL show "Kiro has a question" without approval buttons.
 - R4.8 **[open]** IF `KIRO_ALLOW_SHELL_APPROVAL` is false AND the prompt is for a shell action (`approve_token = execute_bash`), THEN THE SYSTEM SHALL NOT offer "Allow once"; it SHALL show that shell approvals are off on this board. Today the cockpit ignores `shell_approval_enabled` from `GET /api/kiro/capabilities`, offers the button, and the resumed run fails with `SHELL_APPROVAL_DISABLED`.
-- R4.9 **[open]** WHEN an approval resumes a run, THE SYSTEM SHALL account for it under a documented cap policy, so a normal task with several approvals is not stopped by `KIRO_MAX_RUNS_PER_SESSION` (3 on the board). Today every resume is a new run that counts (see `kiro-engine` R6.4).
+- R4.9 **[open]** WHEN an approval resumes a run AND a cap is set (`KIRO_MAX_RUNS_PER_SESSION` or `KIRO_MAX_RUNS_PER_DAY` above 0; both default to 0, which means no cap), THE SYSTEM SHALL account for the resume under a documented policy, so a normal task with several approvals is not stopped by the per-session cap. Today every resume is a new run that counts, whether or not a cap is set (see `kiro-engine` R6.4).
 - R4.10 WHEN a guard hook blocks a command inside a Kiro run (for example `systemctl stop kirodesk-agent`), THE SYSTEM SHALL return the hook's reason to the model and run no command (see `kiro-engine` R7.4). The guardrail check in R4.2 and the hook are two separate layers.
 
 ### R5. Manual approval queue
@@ -86,14 +88,26 @@ Errors use the envelope `{ ok, error: { code, message, field, retryable }, meta 
 - R6.1 WHEN `GET /api/edge/metrics` is called, THE SYSTEM SHALL return hostname, OS and release, architecture, CPU count, Python version and disk figures for the workspace volume.
 - R6.2 WHEN the host exposes them, THE SYSTEM SHALL also return memory, load average, uptime, peak temperature and the state of the allow-listed systemd units. IF a source is unavailable, THEN THE SYSTEM SHALL return `null` for it. [tested]
 
-### R7. Path-safe workspace explorer
+### R7. Path-safe workspace browsing (read-only)
 **User story:** As an operator, I want to browse workspace files read-only, with no way out of the workspace and no secrets.
 
+This section covers only the read routes `GET /api/edge/files` and `GET /api/edge/file`. Creating, editing, renaming, deleting, uploading, downloading and the app preview are specified in `workspace-files-and-preview`, which reuses the path rules below.
+
 - R7.1 IF a path is empty, contains a NUL byte, is absolute, or resolves (after symlinks) outside the workspace root, THEN THE SYSTEM SHALL return `403 INVALID_WORKSPACE_PATH`. [tested]
-- R7.2 IF any path segment is `.git`, `.venv`, `PrivateRules`, `.env`, `secrets.env`, `.dev.vars` or starts with `.env.`, or the file ends in `.pem`, `.key`, `.p12` or `.pfx`, THEN THE SYSTEM SHALL return `403 SENSITIVE_PATH_BLOCKED`, and directory listings SHALL omit such entries and entries that resolve outside the root. [tested]
+- R7.2 IF any path segment is `.git`, `.venv`, `PrivateRules`, `.env`, `secrets.env`, `.dev.vars` or starts with `.env.` or `.kd-upload-` (hidden upload and edit staging files), or the file ends in `.pem`, `.key`, `.p12` or `.pfx`, THEN THE SYSTEM SHALL return `403 SENSITIVE_PATH_BLOCKED`, and directory listings SHALL omit such entries and entries that resolve outside the root. [tested]
 - R7.3 WHEN a directory or file does not exist, THE SYSTEM SHALL return `404 WORKSPACE_DIR_NOT_FOUND` or `404 WORKSPACE_FILE_NOT_FOUND`. WHEN a file is larger than 131072 bytes, THE SYSTEM SHALL return `413 WORKSPACE_FILE_TOO_LARGE`. [tested]
 - R7.4 THE SYSTEM SHALL bound the `path` query parameter to 1 to 512 characters.
 
 ### R8. Cockpit and BFF boundaries
-- R8.1 THE SYSTEM SHALL let the BFF reach the routes of this spec only through its path allow-list (`/api/router/decide`, `/api/approvals`, `/api/approvals/<id>/decision`, `/api/edge/metrics`, `/api/edge/files`, `/api/edge/file`), and the browser SHALL NOT call the edge API directly.
+- R8.1 THE SYSTEM SHALL let the BFF reach the routes of this spec only through anchored entries of its path allow-list (`^/api/router/decide$`, `^/api/approvals$`, `^/api/approvals/<id>/decision$` with an id of 1 to 64 characters of `A-Za-z0-9_-`, `^/api/edge/metrics$`, `^/api/edge/files$`, `^/api/edge/file$`), with no catch-all, and the browser SHALL NOT call the edge API directly. The owner-only `/api/edge/fs/*` and `/api/edge/preview` entries belong to `workspace-files-and-preview` R6. [built]
 - R8.2 THE SYSTEM SHALL NOT return stack traces or internal details in approval, router or edge errors; failures use the envelope in the overview.
+
+## Open questions
+
+- Q1. Should the manual approval queue (R5) stay, be linked to runs, or be removed? Today an approved record changes nothing (R5.6, R5.11, task 22).
+- Q2. Should the cockpit send conversation history to `router/decide`, or is `compress_history` an API-only helper (R2.5, task 23)?
+- Q3. Which approval-resume accounting policy applies when an operator sets a run cap (R4.9; owned by `kiro-engine` Q on R6.4)?
+
+## Decisions
+
+- No KiroDesk credit limit and no run cap by default; both caps are optional and default to 0 (owner, Dec 2026, see `kiro-engine` R6).

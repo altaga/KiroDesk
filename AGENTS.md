@@ -77,6 +77,7 @@ Other limits: Cloud Relay keeps at most 500 turns per chat and 20000 characters 
 | Kiro plan and bonus credits (read from `/usage` on the board) | Per-turn credits recorded in chat history |
 | `apps/board-node` (full node: Kiro, relay, sandbox, preview) | `apps/board-emu` (local-mode Docker node) |
 | Custom agents `kd-*` | Workflow-only agents `wf-design-reviewer`, `wf-planner` |
+| KiroDesk run caps (`KIRO_MAX_RUNS_*`, default 0 = none) | The Kiro plan's credits (the only real limit) |
 | BFF allowlist (browser) | Agent path allowlist (relay) |
 
 ---
@@ -110,8 +111,9 @@ Limits: spec task lists contain open items; read each `tasks.md` before claiming
 
 - Steering in `.kiro/steering/`; safety rules for backend code in `operator-safety.md`.
 - Specs in `.kiro/specs/<name>/` (requirements, design, tasks). Update `tasks.md` as work completes.
-- Custom agents: `kd-board-ops` (read-only board telemetry), `kd-inspector` (read-only workspace), `kd-spec-writer` (specs only).
-- Workflows: `board-health-review`, `spec-to-delivery`, `release-gate`. Skills: `board-triage`, `spec-review`, `release-gate`.
+- Custom agents: `kd-board-ops` (read-only board telemetry), `kd-inspector` (read-only workspace), `kd-spec-writer` (specs only), `kd-fixer` (bug fixes; every write asks, no shell).
+- Workflows: `board-health-review`, `spec-to-delivery`, `release-gate`, `bug-fix`. Skills: `board-triage`, `spec-review`, `release-gate`, `bug-fix`.
+- Spec format: `.kiro/steering/specs.md` (EARS, a status tag on every requirement, coverage table, Done / Open tasks).
 - Hooks in `.kiro/hooks/` block dangerous shell commands and protected writes, keep an audit trail and scan saved files for secrets. Do not edit them from an agent session.
 - Read, list and search with the read, glob and grep tools, not the shell.
 - Before declaring work done: `npx tsc --noEmit` in `apps/web` (and `apps/cloud` if touched) and `pytest` in `apps/api`.
@@ -143,7 +145,7 @@ Built for Kiroween 2026. Judge sign-in details are not stored in this repository
 
 ## 11. Quick verification checklist
 
-- [ ] List `.kiro/specs` (eight folders) and count open items per `tasks.md`.
+- [ ] List `.kiro/specs` (nine folders) and count open items per `tasks.md`.
 - [ ] Read `.kiro/hooks/security-guard.json` and `guard.py`.
 - [ ] Confirm `apps/web/src/lib/bff.ts` has no catch-all upstream pattern.
 

@@ -1,6 +1,6 @@
 {
   "name": "release-gate",
-  "description": "Three independent reviewers (security, correctness, accessibility) read the current changes in parallel; a lead issues a go / no-go with blockers.",
+  "description": "Three independent reviewers (security, correctness, accessibility) read the current changes in parallel; a lead applies the release-gate skill and issues a go / no-go with blockers.",
   "inputs": {
     "scope": "string"
   },
@@ -18,19 +18,19 @@
               "type": "step",
               "id": "security",
               "agent": "kd-inspector",
-              "prompt": "Security review of the current changes ({{scope}}): authentication, authorisation (per-object ownership, role checks), input validation, secrets, CORS/CSRF, logging of tokens. Cite file and line. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+              "prompt": "Security review of the current changes ({{scope}}). If the scope names files or a feature, read those; otherwise review the most recently changed areas you can find. Check against .kiro/steering/operator-safety.md: authenticate, authorise (ownership, role), validate; the BFF allow-list and role checks in apps/web/src/lib/bff.ts; path safety; tool trust (no --trust-all-tools, no write/shell in trust lists or agents); guardrails still block destructive commands; no secrets or token logging. Cite file and line, and mark each finding blocking or minor. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
             },
             {
               "type": "step",
               "id": "correctness",
               "agent": "kd-inspector",
-              "prompt": "Correctness review of the current changes ({{scope}}): logic errors, race conditions, error handling, missing tests. Cite file and line. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+              "prompt": "Correctness review of the current changes ({{scope}}): logic errors, race conditions, error handling and envelopes, limits and timeouts, missing tests (each new route needs 401, wrong role, bad input and happy-path tests), and specs that no longer match the code. Cite file and line, and mark each finding blocking or minor. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
             },
             {
               "type": "step",
               "id": "a11y",
               "agent": "kd-inspector",
-              "prompt": "Accessibility and UI review of the current changes ({{scope}}): keyboard access, focus visibility, contrast, labels, reduced motion. Cite file and line. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+              "prompt": "Accessibility and UI review of the current changes ({{scope}}): keyboard access, visible focus, labels and roles, dialogs (Escape, focus return), contrast, 24x24 px targets, reduced motion, and copy that claims more than product.md allows. Cite file and line, and mark each finding blocking or minor. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
             }
           ]
         },
@@ -38,7 +38,7 @@
           "type": "step",
           "id": "verdict",
           "agent": "kd-inspector",
-          "prompt": "Issue a GO or NO-GO. List blockers first, then non-blocking issues.\n\nSecurity:\n{{steps.security.output}}\n\nCorrectness:\n{{steps.correctness.output}}\n\nAccessibility:\n{{steps.a11y.output}} When you are done, call send_message with severity success and put the complete report in the message text."
+          "prompt": "Apply the release-gate skill to the reviews below. Issue GO or NO-GO first, then blockers, then non-blocking issues. A blocking finding from any review means NO-GO. Say plainly which checks could not be run (tests and builds need a shell, which you do not have).\n\nSecurity:\n{{steps.security.output}}\n\nCorrectness:\n{{steps.correctness.output}}\n\nAccessibility:\n{{steps.a11y.output}}\nWhen you are done, call send_message with severity success and put the complete report in the message text."
         }
       ]
     }

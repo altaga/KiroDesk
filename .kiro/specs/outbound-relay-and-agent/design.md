@@ -158,10 +158,10 @@ Proposed direction (decision open, task 18):
 | R7.4 | `on_reset`, `reset_done` checks | `test_board_reset.py` (including dropped socket) |
 | R7.5 | `reset_local_kiro`, `InvalidStatus` branch | `test_board_reset.py` |
 | R7.6 | `unpair`, `remove_env_values`, `main` | `test_board_reset.py` (unpair; `main` not tested) |
-| R8.1 to R8.5 | Liveness gap section (planned) | none |
-| R9.1, R9.2 | Revoked token retention (planned) | none |
+| R8.1 to R8.5 | Liveness gap section (open) | none |
+| R9.1, R9.2 | Revoked token retention (open) | none |
 | R10.1 to R10.5 | `Dockerfile`, `docker-compose.yml`, `entrypoint.sh` | none |
-| R11.1 to R11.4 | Test plan (planned) | n/a |
+| R11.1 to R11.4 | Test plan (open) | n/a |
 
 ## Not in scope here
 Setup mode (`SetupServer`, `BoardPairing`, `/v1/pair/*`, `/v1/pairing/claim`), the cockpit onboarding wizard and the board removal UI, and the `factory-reset` edge route (see board-lifecycle and the board-kiro-signin spec).

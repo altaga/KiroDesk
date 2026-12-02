@@ -43,7 +43,7 @@ Order matters: each step must work while the next one is not deployed yet.
 
 - [ ] 26. Check how kiro-cli scopes memory with several workspaces on one board account; decide R12.6 (Q4)
 - [ ] 27. `KIRODESK_USERS_ROOT` setting, `resolve_user_workspace(settings, user_id)` with the same id and path checks as the chat store; owner maps to `KIRO_WORKSPACE_ROOT` (R12.1, R12.2)
-- [ ] 28. Route every workspace-scoped edge route through the user's workspace: files, `.kiro` tree and viewer, agents, assets, MCP servers, memory, projects, runs (R12.3, R12.4, R12.8)
+- [ ] 28. Route every workspace-scoped edge route through the user's workspace: files (`/api/edge/files`, `/api/edge/file`, `/api/edge/fs/*`), the app preview (`/api/edge/preview`), `.kiro` tree and viewer, agents, assets, MCP servers, memory, projects, runs. Until then the BFF keeps `fs/*` and `preview` owner-only; then apply Q5. `workspace-files-and-preview` task 11 depends on this task (R12.3, R12.4, R12.8, R12.9)
 - [ ] 29. BFF: members may change their own workspace settings; keep owner-only for the Kiro account, board removal, members and invitations (R12.5)
 - [ ] 30. Memory scope: members only get workspace-scoped memories (R12.6)
 - [ ] 31. Tests: two users on one board cannot see each other's files, settings, projects or memories (404) (R12.3, R6.1)

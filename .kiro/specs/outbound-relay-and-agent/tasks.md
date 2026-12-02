@@ -2,8 +2,6 @@
 
 Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in board-lifecycle.
 
-Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in board-lifecycle.
-
 ## Done (verified in code)
 
 - [x] 1. Agent: outbound WebSocket loop, loopback-only `LOCAL_API_URL`, `/health` + `/api/*` path allow-list, header allow-lists, operator bearer injection, bounded backoff (1 to 30 s), systemd unit
@@ -37,7 +35,7 @@ Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in boar
   - _Requirements: R1.4, R1.5 to R1.8, R3.1, R3.2, R7.6, R11.4_
 - [ ] 14. Agent test of the backoff sequence (1, 2, 4, 8, 16, 30, 30 s), the reset to 1 s after a connect, and all `websockets.connect` arguments (`ping_interval=20`, `ping_timeout=10`, `close_timeout=3`, token header)
   - _Requirements: R2.1, R2.2, R11.4_
-- [ ] 15. Add a Vitest setup with a local relay emulator to `apps/cloud` with a `test` script (today only `tsc --noEmit` runs)
+- [ ] 15. Cloud test runner (single owner of the "no `apps/cloud` test runner" gap; `board-lifecycle` task 23 and `security-hardening` task 15 reference it): add a Vitest setup with a local relay emulator to `apps/cloud` with a `test` script (today only `tsc --noEmit` runs)
   - _Requirements: R11.1_
 - [ ] 16. Cloud Relay tests for `GET /v1/agent/connect`: `401` no token, `401` unknown token, `410` + `X-KD-Board-Removed` for a revoked token, `101` for a valid token, `426` without upgrade; and that a `401` never carries the removal header or code
   - _Requirements: R4.1 to R4.6, R11.1_
@@ -47,10 +45,12 @@ Onboarding (USB setup mode, Pair ID) and board removal flows are tracked in boar
   - _Requirements: R8.1, R8.2, R8.5_
 - [ ] 19. Online state: derive the cockpit "online" flag only from the liveness-aware `/status`; update `last_seen_at` from the same signal; update or stop writing `devices.status` (today set at connect, never cleared, not read by `boards/list`)
   - _Requirements: R8.3, R8.4_
-- [ ] 20. Decide `revoked_devices` retention, then implement the cleanup (cron trigger or on connect) and test that an expired row gives `401` and no reset
+- [ ] 20. `revoked_devices` retention: owned by `board-lifecycle` task 17 (decision and cleanup). This task only adds the relay-side test that an expired row gives `401` and no reset, after that task ships
   - _Requirements: R9.1, R9.2_
 - [ ] 21. Relay `HEAD` handling: the Cloud Relay forwards `HEAD` but the agent rejects it with `405`; either reject `HEAD` in the Cloud Relay or allow it in the agent. A stream that fails before its header frame returns `502` with an empty body; return the standard envelope instead
   - _Requirements: R1.4, R3.2, R6.3_
 - [ ] 22. Emulator check: add a script or CI step that builds `board-emu` and confirms the entrypoint starts no agent without both relay variables
   - _Requirements: R10.3_
 
+- [ ] 23. Frame size: find the real message and body size limits of the Cloud Relay and `DeviceRelay`, then either add a frame-size requirement with a body cap and an error code, or record the measured limits here. File explorer chunks (about 175 KB base64) and preview screenshots depend on it; `workspace-files-and-preview` task 13 references this task
+  - _Requirements: R3.5, R5.5, R6.3 (new requirement to be written; Q1)_

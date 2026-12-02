@@ -4,7 +4,9 @@
 
 The `kiro-engine` module lets `apps/api` run engineering turns through two backends (`local` Ollama and headless `kiro-cli`), stream normalized progress events to the cockpit, gate every write or shell action behind a single-use operator approval, cap live runs, and expose the workspace `.kiro/` folder read-only.
 
-Status markers: requirements without a marker are implemented and checked against the code. Requirements marked **[planned]** describe behaviour the code does not have yet; each has an open task in `tasks.md`.
+Status markers: requirements without a marker are implemented and checked against the code (`[built]`; the design's coverage table names the tests). Requirements marked **[open]** describe behaviour the code does not have yet; each has an open task in `tasks.md`. **[built, tested]** names a covering test file.
+
+Related: `hybrid-router-and-approvals` (guardrails, approvals, router), `workspace-files-and-preview` (file writes and app preview, which are not Kiro runs), `board-kiro-login` (Kiro account and plan), `security-hardening` (grants, mode ceiling).
 
 Error codes are returned in the standard envelope `{ ok, error: { code, message, field, retryable }, meta }`, or as an SSE `error` event on `POST /api/kiro/runs/stream`.
 
@@ -27,7 +29,7 @@ Error codes are returned in the standard envelope `{ ok, error: { code, message,
 - R2.3 IF the requested `agent` is neither built in nor defined in the project's `.kiro/agents` THEN THE SYSTEM SHALL reject the run with `400 UNKNOWN_AGENT`.
 - R2.4 IF the guard hooks are not in place (see R7) THEN THE SYSTEM SHALL reject the run with `503 KIRO_GUARD_MISSING`.
 - R2.5 IF a check in R2.1 to R2.4 or an approval-token check (R4.5, R4.6) fails THEN THE SYSTEM SHALL NOT count the attempt against the run caps.
-- R2.6 **[planned]** IF the approval-grant check fails (R5.5) THEN THE SYSTEM SHALL NOT count the attempt against the run caps. Today the cap slot is taken before the grant check.
+- R2.6 **[open]** IF the approval-grant check fails (R5.5) THEN THE SYSTEM SHALL NOT count the attempt against the run caps. Today the cap slot is taken before the grant check.
 
 ### R3. Command line construction
 **User story:** As a board owner, I want every `kiro-cli` invocation built the same safe way, with nothing taken from the shell.
@@ -61,14 +63,16 @@ Error codes are returned in the standard envelope `{ ok, error: { code, message,
 - R5.5 IF any token has no matching grant THEN THE SYSTEM SHALL reject the run with `403 APPROVAL_NOT_GRANTED` and consume none of the grants.
 - R5.6 WHEN the edge API restarts THE SYSTEM SHALL hold no grants, so every earlier approval fails with R5.5.
 
-### R6. Run caps
-**User story:** As an operator with limited Kiro credits, I want hard caps that survive restarts and cannot be bypassed by changing session ids.
+### R6. Run caps (optional)
+**User story:** As an operator who wants a safety net, I want optional run caps, off by default like Kiro itself, that survive restarts and cannot be bypassed by changing session ids. KiroDesk sets no credit limit: the Kiro account signed in on the board pays, and its plan's limit applies.
 
-- R6.1 WHEN a session has used `KIRO_MAX_RUNS_PER_SESSION` live runs (default 3) THE SYSTEM SHALL reject the next `kiro_cli` run with `429 KIRO_RUN_LIMIT_REACHED` and start no process.
-- R6.2 WHEN an account has used `KIRO_MAX_RUNS_PER_DAY` live runs in the current UTC day (default 30) THE SYSTEM SHALL reject the next `kiro_cli` run with `429 KIRO_DAILY_LIMIT_REACHED`. The account is the `u<id>_` prefix of the scoped session id, or one shared `direct` bucket when there is none.
-- R6.3 WHEN a run is admitted THE SYSTEM SHALL save the session and daily counts to `data/run-guard.json`, and WHEN the edge API restarts THE SYSTEM SHALL load them (daily counts only for the current UTC day).
-- R6.4 **[planned]** WHEN an operator approves an action THE SYSTEM SHALL account for the resumed run so that a normal multi-approval task is not blocked by the per-session cap, using the policy chosen in task 18.
+- R6.1 WHERE `KIRO_MAX_RUNS_PER_SESSION` is above 0 (default 0, no cap), WHEN a session has used that many live runs THE SYSTEM SHALL reject the next `kiro_cli` run with `429 KIRO_RUN_LIMIT_REACHED` and start no process. [built, tested: `test_run_caps.py`]
+- R6.2 WHERE `KIRO_MAX_RUNS_PER_DAY` is above 0 (default 0, no cap), WHEN an account has used that many live runs in the current UTC day THE SYSTEM SHALL reject the next `kiro_cli` run with `429 KIRO_DAILY_LIMIT_REACHED`. The account is the `u<id>_` prefix of the scoped session id, or one shared `direct` bucket when there is none. [built, tested: `test_security_phase2.py`]
+- R6.3 WHEN a run is admitted THE SYSTEM SHALL save the session and daily counts to `data/run-guard.json`, whether or not a cap is set, and WHEN the edge API restarts THE SYSTEM SHALL load them (daily counts only for the current UTC day). [built, tested: `test_security_phase2.py`]
+- R6.4 **[open]** WHERE a cap above 0 is set, WHEN an operator approves an action THE SYSTEM SHALL account for the resumed run so that a normal multi-approval task is not blocked by the per-session cap, using the policy chosen in task 18. With no cap set, nothing is blocked today.
 - R6.5 WHEN a run executes in `local` mode THE SYSTEM SHALL NOT count it against any cap.
+- R6.6 WHILE a cap is 0, THE SYSTEM SHALL admit every run, keep counting it, and report no remaining runs (`remaining()` returns `None`; the cockpit shows `<used> (no limit)`). [built, tested: `test_run_caps.py::test_no_cap_counts_runs_but_never_blocks`]
+- R6.7 IF a cap is negative, or above 1000 per session or 100000 per day, THEN THE SYSTEM SHALL fail configuration validation (`ge=0`, `le=1000` and `le=100000` in `config.py`; the guard itself raises `ValueError` for a negative value). [built, tested: `test_run_caps.py::test_negative_caps_are_rejected`]
 
 ### R7. Guard hooks
 **User story:** As a board owner, I want destructive commands stopped by Kiro's own PreToolUse hook, in every project.
@@ -77,15 +81,15 @@ Error codes are returned in the standard envelope `{ ok, error: { code, message,
 - R7.2 WHEN a `kiro_cli` run targets another project THE SYSTEM SHALL copy `guard.py` and `audit.py` from the default workspace and write `security-guard.json` into the project's `.kiro/hooks`, replacing symlinks and any edited or deleted copy, before the process starts.
 - R7.3 IF the guard cannot be verified or installed (missing source, hooks folder outside the project, write error) THEN THE SYSTEM SHALL reject the run with `503 KIRO_GUARD_MISSING` before any process starts.
 - R7.4 WHEN `guard.py` matches a denied command or a protected write path THE SYSTEM SHALL block the tool call by exiting with code 2, and the PostToolUse audit hook SHALL append each tool call to `.kiro/audit/tools.jsonl`.
-- R7.5 **[planned]** THE SYSTEM SHALL derive the command rules of `app/chat/guardrails.py` and `.kiro/hooks/guard.py` from one rule table, and a test SHALL fail when a command class is blocked by one and allowed by the other.
+- R7.5 **[open]** THE SYSTEM SHALL derive the command rules of `app/chat/guardrails.py` and `.kiro/hooks/guard.py` from one rule table, and a test SHALL fail when a command class is blocked by one and allowed by the other.
 
 ### R8. Sandbox
 **User story:** As a board owner, I want shell commands that Kiro runs to be confined, and to know whether the confinement was active.
 
 - R8.1 WHEN `KIRO_SANDBOX` is true THE SYSTEM SHALL start `kiro-cli` with `--sandbox` (see R3.6).
-- R8.2 **[planned]** WHEN the stream carries a `sandboxStatus` event THE SYSTEM SHALL record `sandbox_active` and the backend name in the run result.
-- R8.3 **[planned]** IF `KIRO_SANDBOX` is true AND the stream reports the sandbox as inactive (`sandboxStatus` not active) THEN THE SYSTEM SHALL terminate the process and end the run with the error `KIRO_SANDBOX_INACTIVE`.
-- R8.4 **[planned]** WHEN a run result carries `sandbox_active` THE SYSTEM SHALL show it in the cockpit run details, and SHALL show "not sandboxed" when `KIRO_SANDBOX` is false.
+- R8.2 **[open]** WHEN the stream carries a `sandboxStatus` event THE SYSTEM SHALL record `sandbox_active` and the backend name in the run result.
+- R8.3 **[open]** IF `KIRO_SANDBOX` is true AND the stream reports the sandbox as inactive (`sandboxStatus` not active) THEN THE SYSTEM SHALL terminate the process and end the run with the error `KIRO_SANDBOX_INACTIVE`.
+- R8.4 **[open]** WHEN a run result carries `sandbox_active` THE SYSTEM SHALL show it in the cockpit run details, and SHALL show "not sandboxed" when `KIRO_SANDBOX` is false.
 
 ### R9. Streaming, result and failure handling
 **User story:** As an operator, I want live progress and a clear final result, and every failure to stop the run cleanly.
@@ -126,4 +130,10 @@ Error codes are returned in the standard envelope `{ ok, error: { code, message,
 - Inside that run a write inside the workspace succeeded, `touch` in the home directory failed with "Read-only file system", `rm -rf /tmp/...` was stopped by the PreToolUse guard ("recursive force delete") before it ran, and the PostToolUse audit hook appended entries to `.kiro/audit/tools.jsonl`.
 - Bubblewrap on Ubuntu 24.04 needs the AppArmor profile installed by `scripts/enable-board-sandbox.sh`.
 - In headless mode, slash commands such as `/hooks` or `/sandbox` are not commands: they are sent to the model as prompts and spend credits. `/usage` is the exception: it prints usage without a model call (used by `KiroUsageReader` in `kiro_login.py`). Specs and UI must not rely on other slash commands in headless runs.
-- With `KIRO_MAX_RUNS_PER_SESSION=3` (the default), each approval resumes Kiro in one more counted run. The first run plus two approvals use all three slots, so the run that would carry a third approval is refused with `KIRO_RUN_LIMIT_REACHED` (code reading of `guard.py` and `runner.py`, not measured on the board). See R6.4.
+- With a per-session cap set (for example `KIRO_MAX_RUNS_PER_SESSION=3`; the default is 0, no cap), each approval resumes Kiro in one more counted run. The first run plus two approvals use all three slots, so the run that would carry a third approval is refused with `KIRO_RUN_LIMIT_REACHED` (code reading of `guard.py` and `runner.py`, not measured on the board). See R6.4.
+
+## Open questions
+
+- Q1. Which accounting policy (A, B or C in design §6) should apply to approval resumes once an operator sets a cap? (R6.4, task 18)
+- Q2. Should a missing `sandboxStatus` before the first tool call fail a run when `KIRO_SANDBOX` is true? (R8.3, task 15)
+- Q3. Should the cockpit show the optional caps and the remaining runs when they are set, beyond "Runs in this chat"? (R6.6; see `operator-cockpit-web` R3.5)

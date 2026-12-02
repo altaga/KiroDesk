@@ -1,0 +1,33 @@
+{
+  "name": "bug-fix",
+  "description": "A read-only inspector finds the cause of a bug, then the fixer applies the smallest change (each write needs approval) and an independent reviewer checks it.",
+  "inputs": {
+    "problem": "prompt"
+  },
+  "steps": [
+    {
+      "type": "sequence",
+      "id": "main",
+      "steps": [
+        {
+          "type": "step",
+          "id": "diagnose",
+          "agent": "kd-inspector",
+          "prompt": "Find the cause of this problem without changing anything: {{problem}}\nRead the files the error points to, then the data and tests they use. Report: the cause in one or two sentences with file and line, the exact lines to change, and what must not change (tests, data, dependencies). When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+        },
+        {
+          "type": "step",
+          "id": "fix",
+          "agent": "kd-fixer",
+          "prompt": "Apply the smallest fix for this diagnosis, following the bug-fix skill. Ask before each write and name the file. Diagnosis:\n{{steps.diagnose.output}}\nWhen you are done, call send_message with severity success and put in the message text: the files changed, a short summary of each change, and how to verify it."
+        },
+        {
+          "type": "step",
+          "id": "review",
+          "agent": "kd-inspector",
+          "prompt": "Review this fix read-only. Read the changed files and check that the cause is removed, nothing unrelated changed, tests and data are untouched, and no secret or unsafe pattern was added. Fix report:\n{{steps.fix.output}}\nAnswer FIXED or NOT FIXED first, then the evidence. When you are done, call send_message with severity success and put the complete review in the message text."
+        }
+      ]
+    }
+  ]
+}

@@ -41,7 +41,7 @@ apps/web/src/
 │   ├── bff.ts        # path allow-list, CSRF, proxyToEdgeApi, resetBoard
 │   ├── auth.ts       # session cookie, scrypt proof, authCall, scopeSessionId, sessionPrefix
 │   ├── guard.ts      # withUser pipeline, callForUser, readJsonBody, ok()
-│   ├── meter.ts      # meterRunStream, usageExceeded, recordUsage
+│   ├── meter.ts      # meterRunStream, recordUsage
 │   └── board.ts      # client holder for the active board and project, boardHeaders(), withProject()
 └── features/
     ├── desk/         # DeskShell, Sidebar, Conversation, Composer, Inspector, Guide, crew.ts, types.ts
@@ -57,22 +57,23 @@ apps/web/src/
 | 1 | CSRF boundary for non-read methods | `403 CSRF_*` |
 | 2 | Session token resolves to a user (15 s in-memory cache, then Cloud Relay `sessions/verify`) | `401 AUTH_REQUIRED`, `503 AUTH_UNAVAILABLE` |
 | 3 | Segments safe, path matches the allow-list | `403 FORBIDDEN_UPSTREAM_PATH` |
-| 4 | Owner-only prefixes (projects, `kiro/auth*`, agents, assets, memory, MCP servers) | `403 FORBIDDEN` |
+| 4 | Role checks: mutations on projects, agents, assets, memory and MCP servers are owner-only; `kiro/auth*` follows the member rules of R2.5; `edge/fs/*` and `edge/preview` are owner-only for every method | `403 FORBIDDEN` |
 | 5 | Operator token present | `503 BFF_TOKEN_UNCONFIGURED` |
 | 6 | `X-KD-Board` valid; base URL valid (relay or edge API) | `400 INVALID_BOARD`, `500 BFF_UPSTREAM_INVALID` |
 | 7 | Scope `session_id` in the query; replace `session_prefix` for approvals | none |
-| 8 | Body: JSON only, `Content-Length` valid, at most 262 144 bytes; scope `session_id` in the body; set `liveKiroRun` when `mode_override !== "local"` | `415`, `400`, `413` |
+| 8 | Body: JSON only, `Content-Length` valid, at most 262 144 bytes; scope `session_id` in the body (the `liveKiroRun` flag is still computed but drives no check) | `415`, `400`, `413` |
 | 9 | Approval decision: caller must own the approval | `404`, `502` |
-| 10 | Run stream and `liveKiroRun`: Cloud Relay usage check | `402 CREDIT_LIMIT_REACHED`, `503` |
-| 11 | Fetch with a timeout (90 s, or 15 min for runs); meter the run stream | `504`, `502` |
+| 10 | Fetch with a timeout (90 s, or 15 min for runs); meter the run stream. There is no credit check: the board's Kiro plan limits runs | `504`, `502` |
 
 Outbound headers are created from scratch (`authorization`, `x-request-id`, `accept`, `content-type`, and `x-kd-session` for relayed calls). The client's cookie and forwarding headers are not copied.
 
-The allow-list is a list of anchored regular expressions in `bff.ts`. It covers health, Kiro status, capabilities, auth (`""`, `login`, `login/cancel`, `logout`, `usage`), MCP catalog and servers, projects, agents, workspace and file, run stream, assets, memory, workflow runs, router decide, approvals and edge metrics and files. `factory-reset` is called only by `resetBoard`, which `DELETE /api/boards/:id` uses, with the caller's session.
+The allow-list is a list of anchored regular expressions in `bff.ts`. It covers health, Kiro status, capabilities, auth (`""`, `login`, `login/cancel`, `login/callback`, `logout`, `usage`), MCP catalog and servers, projects, agents, workspace and file, run stream, assets, memory, workflow runs, router decide, approvals, edge metrics and files, the owner-only `edge/fs/*` routes and `edge/preview` (see `workspace-files-and-preview`). `factory-reset` is called only by `resetBoard`, which `DELETE /api/boards/:id` uses, with the caller's session.
 
 `withUser` (`guard.ts`) is the same pipeline for the other routes: CSRF for mutating methods, session, handler. It maps `AuthBackendError` to `503 AUTH_UNAVAILABLE` and any other error to `500 INTERNAL_ERROR`. `callForUser` calls a Cloud Relay route as the user and maps its failures to safe errors.
 
-## Credit metering (`meter.ts`)
+## Credit metering (`meter.ts`, display only)
+
+KiroDesk sets no credit limit. `usageCheck` in `apps/cloud/src/chats.ts` returns `limit: null` and `exceeded: false`, and the BFF does not call it before a run. Metering feeds the "credits used" display only.
 
 `meterRunStream` wraps the upstream body in a `ReadableStream` that forwards each chunk unchanged and parses `event:` and `data:` lines. For each `result` event it adds `payload.credits_used` when it is a finite number from 0 to 100. It records the total once, in `pull` on completion, on an upstream error and in `cancel` (browser gone), after cancelling the upstream reader. A failed record call is swallowed.
 
@@ -86,7 +87,7 @@ The allow-list is a list of anchored regular expressions in `bff.ts`. It covers 
 | Project | `projectId`, remembered as `kd.project.<board>`. `bffGet` adds `project=` to `kiro/(workspace|capabilities|agents|workflows)` requests. |
 | Chat | `chatId`, `turns`, `kiroSessionId`, `pending`, `events`. `sessionId` is `chatId` or `desk-draft`. `ensureChat` creates the chat on the first run with board, project, agent, mode, model and tool servers. |
 | Run | `executeRun` builds the request, reads the SSE stream, stores turns through `saveTurns`, and refreshes the chat list and (for owners) the balance. `modeOverride` is `kiro_cli` when an agent, workflow, Spec mode, tool server or resume is used. |
-| Parallel agents | `runCrew` (`crew.ts` `streamAgent`) runs each selected agent in its own session `<chat>-c<i>`, then a lead run (`synthesisPrompt`) with no tools. The identifiers keep the old "crew" name; the label changes in task 12. |
+| Parallel agents | `runCrew` (`crew.ts` `streamAgent`) runs each selected agent in its own session `<chat>-c<i>`, then a lead run (`synthesisPrompt`) with no tools. The identifiers keep the old "crew" name; the visible label is still "Parallel crew" and changes in task 11. |
 | Decisions | `pending` renders in `Conversation`. `handleInteractionAnswer` resumes with `resume_id` and `approve_tools`. |
 | Approvals queue | `approvals` for the current session id, `handleApprovalDecision`, `handleCreateApproval` (manual guardrail check). These are the edge approval records, separate from Kiro's own tool approvals (`pending`). |
 | Credits | `usage` (`/api/usage`), `kiroBalance` (owners, `kiro/auth/usage`), `creditsUsedTotal` (this chat), `creditsSavedTotal` (routing). |
@@ -109,7 +110,7 @@ The client reads the response body line by line, keeps lines that start with `da
 
 | Source | What the operator sees |
 |---|---|
-| Non-OK start of a run | The envelope's `error.message` in the banner (`402` credit message, `403`, `429`, `503`). R3.5 adds a dedicated message for run caps. |
+| Non-OK start of a run | The envelope's `error.message` in the banner (`403`, `429`, `503`). R3.5 adds a dedicated message for run caps, which exist only when an operator sets them. |
 | Stream without result | The last `error` event summary, else a generic message. |
 | Abort | "Run stopped. Anything already started on the board may still finish." |
 | Network failure | "The connection to the board was interrupted." |
@@ -134,11 +135,11 @@ The client reads the response body line by line, keeps lines that start with `da
 | R2.1 | `auth.ts` `scopeSessionId`; `bff.ts` query and body scoping |
 | R2.2 | `bff.ts` `sessionPrefix` handling for `GET /api/approvals` |
 | R2.3 | `bff.ts` `decisionMatch` ownership check |
-| R2.4 | `bff.ts` owner-only prefixes (projects, agents, assets, memory, MCP servers) |
-| R2.5 | `bff.ts` `/api/kiro/auth` owner check |
+| R2.4 | `bff.ts` owner-only prefixes (projects, agents, assets, memory, MCP servers) and `edge/fs/*`, `edge/preview`; no test (task 6) |
+| R2.5 | `bff.ts` `/api/kiro/auth` member rules; no test (task 6) |
 | R2.6 | `chats/route.ts`, `chats/[id]/route.ts`, `chats/[id]/turns/route.ts`, `usage/route.ts`, `guard.ts` |
 | R2.7 | Cloud Relay `canUseBoard` (security-hardening R4); `boards/route.ts` list |
-| R3.1 | `bff.ts` `usageExceeded` call; `meter.ts` |
+| R3.1 | removed (no code; `bff.ts` has no usage check) |
 | R3.2 | `meter.ts` `meterRunStream`, `recordUsage` |
 | R3.3 | `DeskShell.tsx` top bar meter; `types.ts` `KiroBalance`, `UsageInfo` |
 | R3.4 | `DeskShell.tsx` `loadKiroBalance`, `saveTurns` |
@@ -173,13 +174,13 @@ The client reads the response body line by line, keeps lines that start with `da
 | R7.4 | `DeskShell.tsx` `specProgress` effect |
 | R7.5 | `Inspector.tsx` `WorkflowsCard`; `DeskShell.tsx` `runWorkflow`, `loadWorkflowRuns` |
 | R7.6 | `DeskShell.tsx` `inspectKiroFile`, `bffGet` project scoping |
-| R7.7 | `DeskShell.tsx` `loadWorkspaceDir`, `inspectWorkspaceFile`; `Inspector.tsx` Files card |
+| R7.7 | `Inspector.tsx` Files card (`features/files/FileExplorer.tsx`); see `workspace-files-and-preview` |
 | R7.8 | `Inspector.tsx` approvals tab; `DeskShell.tsx` `handleApprovalDecision`, `handleCreateApproval` |
 | R7.9 | `Inspector.tsx` guide tab; `Guide.tsx` |
 | R8.1 | `Sidebar.tsx` context panel; `BoardsPanel.tsx`; `ProjectsPanel.tsx` |
 | R8.2 | `BoardsPanel.tsx` `BoardAccess`; `boards/[id]/members/route.ts` |
 | R8.3 | `ProjectsPanel.tsx` |
-| R8.4 | `Sidebar.tsx` Workspace tools; managers in `features/{agents,assets,mcp,memory}` |
+| R8.4 | `Sidebar.tsx` Workspace tools (incl. App preview and Files); managers in `features/{agents,assets,mcp,memory}` |
 | R8.5 | `Sidebar.tsx` chat groups, search, `lib/time.ts` |
 | R8.6 | `DeskShell.tsx` `matchMedia` handling; `Sidebar.tsx` |
 | R9.1 | `DeskShell.tsx` skip link, header, main; `Sidebar.tsx` nav and aside; `Inspector.tsx` aside |
@@ -195,7 +196,7 @@ The client reads the response body line by line, keeps lines that start with `da
 
 ## Test coverage today
 
-None in `apps/web`. `package.json` has only `dev`, `build`, `start` and `typecheck`, and no test dependency. The BFF behaviour was verified by hand and by end-to-end checks recorded in `security-hardening` task 7. The edge API side has pytest coverage.
+None in `apps/web` (task 6 owns the gap). `package.json` has only `dev`, `build`, `start` and `typecheck`, and no test dependency. The BFF behaviour was verified by hand and by end-to-end checks recorded in `security-hardening` task 7. The edge API side has pytest coverage.
 
 ## Known limits
 

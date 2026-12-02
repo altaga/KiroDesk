@@ -50,3 +50,26 @@ Migration `0007_board_members.sql` adds `board_members(device_id, user_id, creat
 1. Apply migration 0007 to remote Cloud DB.
 2. Generate a new operator token, then set it as the Cloud Relay secret `OPERATOR_TOKEN` and as Vercel `KIRODESK_OPERATOR_TOKEN` without printing it.
 3. Deploy the Cloud Relay, then Vercel. Sessions created before the deploy keep working, because the session format does not change.
+
+## Run caps and metering (R5, R10)
+
+The BFF has no credit check: `usageCheck` in `apps/cloud/src/chats.ts` returns `limit: null, exceeded: false`, and `meterRunStream` only records credits for display. The edge run caps default to 0 (no cap); counts are still kept and saved to `run-guard.json` (see `kiro-engine` R6).
+
+## Requirement coverage
+
+| Requirements | Implemented in | Tests |
+|---|---|---|
+| R1.1, R1.2 | `runner.py` `resolve_mode` | `test_security_hardening.py` |
+| R2.1 to R2.3 | `grants.py`, `runner.py` | `test_security_hardening.py` |
+| R2.4 | `config.py` `validate_trust_tools` | `test_security_hardening.py` |
+| R3.1 to R3.7 | `apps/cloud/src/session.ts`, `auth.ts`, `chats.ts`, `index.ts` | none (hand-run end-to-end checks, task 7) |
+| R4.1 to R4.4 | `session.ts` `canUseBoard`, `boards.ts`, `index.ts`, migration `0007_board_members.sql`, `BoardsPanel.tsx` | none |
+| R5.1 | `apps/web/src/lib/bff.ts` body checks | none |
+| R5.2 | `apps/web/src/lib/meter.ts` `meterRunStream` | none |
+| R5.3 | removed | n/a |
+| R6.1 | `apps/board-emu/docker-compose.yml` | none |
+| R7.1 | operational (task 8) | none |
+| R8.1 to R8.3 | `app/kiro/security_hooks.py` | `test_security_phase2.py` |
+| R9.1, R9.2 | `runner.py`, `app/chat/guardrails.py` | `test_security_phase2.py` |
+| R10.1, R10.2 | `app/kiro/guard.py` `SessionRunGuard`, `run-guard.json` | `test_security_phase2.py`, `test_run_caps.py` |
+| R11.1 | README, `LoginPanel.tsx`, `layout.tsx`, steering, `docs/EDGE_SETUP.md` | none |

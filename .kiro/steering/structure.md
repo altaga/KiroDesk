@@ -6,11 +6,11 @@ inclusion: always
 ```text
 KiroDesk/
 ├── .kiro/
-│   ├── agents/               # Custom agents (kd-*, wf-* used by workflows)
-│   ├── hooks/                # Workspace hooks (v1 JSON) and their Python scripts
-│   ├── settings/             # mcp.json (board MCP server) and cli.json
+│   ├── agents/               # Custom agents (kd-*, wf-* used by workflows); kd-gen-* are generated, never committed
+│   ├── hooks/                # Workspace hooks (v1 JSON) and their Python scripts (agents must not edit)
+│   ├── settings/             # mcp.json (board MCP server) and cli.json (workflows on)
 │   ├── skills/               # Agent skills (<name>/SKILL.md)
-│   ├── specs/                # Feature requirements, designs, and task lists
+│   ├── specs/                # Feature requirements, designs, and task lists (format: specs.md)
 │   ├── steering/             # Always-on and matched architectural guidance
 │   └── workflows/            # Multi-agent workflows (*.workflow.json)
 ├── AGENTS.md                 # Agent guide read by Kiro and other agents
@@ -18,31 +18,41 @@ KiroDesk/
 │   ├── api/                  # Edge FastAPI service
 │   │   ├── app/
 │   │   │   ├── chat/         # Guardrails and the manual approval queue
-│   │   │   ├── edge/         # Files, node identity and telemetry (monitor)
+│   │   │   ├── edge/         # Telemetry (monitor), file browsing (files), file management
+│   │   │   │                 # (file_admin), app preview (preview)
 │   │   │   ├── kiro/         # kiro-cli runner, NDJSON normalizer, run guard, approval grants,
-│   │   │   │                 # security hooks, agents, assets, MCP, memory, projects, workflows
+│   │   │   │                 # security hooks, Kiro sign-in, ACP, agents, assets, MCP, memory,
+│   │   │   │                 # projects, workflows
 │   │   │   ├── router/       # Advisory intent classifier and history compaction
 │   │   │   ├── config.py     # Fail-closed settings
 │   │   │   └── main.py       # App factory, auth middleware, error envelopes
 │   │   └── tests/            # pytest suite (forced KIRO_ENGINE_MODE=local)
 │   ├── board-agent/          # Outbound WebSocket proxy daemon (kirodesk-agent.service)
-│   ├── board-emu/            # Docker x86_64 node running apps/api and the agent
+│   ├── board-emu/            # Docker x86_64 node running apps/api and the agent (local mode)
 │   ├── board-mcp/            # Read-only board telemetry MCP server (used by kd-board-ops)
+│   ├── board-node/           # Self-contained node container (Kiro, relay, sandbox, preview)
 │   ├── cloud/                # Cloud Relay (DeviceRelay) + Cloud DB
-│   │   ├── migrations/       # Cloud DB schema (0001–0007)
+│   │   ├── migrations/       # Cloud DB schema (0001–0010)
 │   │   └── src/              # index (routing), auth, session, boards, chats, http, crypto,
 │   │                         # relay/DeviceRelay
 │   └── web/                  # Next.js 15 operator cockpit + BFF (/api/desk/*)
-│       └── src/{app,features,lib}/
+│       └── src/
+│           ├── app/          # Pages and route handlers (/api/chats, /api/boards, /api/desk/[...path])
+│           ├── features/     # desk, boards (wizard, Kiro sign-in), files (explorer, preview),
+│           │                 # agents, assets, mcp, memory, projects, auth
+│           └── lib/          # bff.ts (allow-list, role checks), auth, meter, board, types
 ├── docs/                     # Edge setup, Kiro tools reference, brand, onboarding notes
 ├── packages/
 │   └── shared/               # @kiro-desk/shared API types and client
 ├── powers/                   # kirodesk-board Power for Kiro IDE and CLI users
-├── scripts/                  # Owner creation, board sync, sandbox setup, brand rendering
+├── scripts/                  # update-board.ps1, sync-kiro-to-board.ps1, owner creation,
+│                             # sandbox setup, brand rendering
 ├── LICENSE                   # MIT License
 ├── package.json              # Root workspace scripts
 └── README.md
 ```
+
+Private, git-ignored files at the root (`demo.md`, `demo-app/`, `context.md`, `PrivateRules/`, `.e2e/`) are never committed or quoted in product copy.
 
 ## Module Ownership Rules
 

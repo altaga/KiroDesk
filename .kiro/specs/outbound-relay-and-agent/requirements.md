@@ -6,7 +6,7 @@ This specification covers the relay transport between the cloud and an edge boar
 
 Out of scope, owned by `.kiro/specs/board-lifecycle/` (see board-lifecycle): USB setup mode, Pair ID and pairing claim, the cockpit onboarding and removal flows, and the Kiro factory reset route itself. This spec keeps the relay and agent mechanics those flows depend on (R7).
 
-Status tags: requirements without a tag are implemented and checked against the code. **[planned]** means the code does not do this yet; each has an open task in `tasks.md`.
+Status tags: requirements without a tag are implemented and checked against the code. **[open]** means the code does not do this yet; each has an open task in `tasks.md`.
 
 Error codes use the standard envelope `{ ok, error: { code, message, field, retryable }, meta }`. For frames sent by the agent, the same envelope is carried in the frame `body`.
 
@@ -95,22 +95,22 @@ The removal and onboarding flows themselves are described in board-lifecycle. Th
 - R7.5 WHEN case (b) occurs, THE SYSTEM SHALL call the local `POST /api/kiro/auth/factory-reset` with body `{"confirm":"RESET"}` and the operator token, on the validated loopback URL. IF that returns `200`, THEN THE SYSTEM SHALL unpair and return. IF it fails or returns another status, THEN THE SYSTEM SHALL keep its pairing, wait by R2.2 and try again on the next connection.
 - R7.6 WHEN unpairing, THE SYSTEM SHALL remove `DEVICE_TOKEN` and `CLOUD_RELAY_URL` from the env file (keeping other keys, setting mode `0600`) and from the process environment. WHEN the loop returns, THE SYSTEM SHALL go back to setup mode in the same process, without a service restart (see board-lifecycle for setup mode).
 
-### R8. Connection liveness **[planned]**
+### R8. Connection liveness **[open]**
 **User story:** As an operator, I want the "online" pill and my requests to reflect whether the board is really reachable, not whether an old socket is still open.
 
 Today the relay trusts the socket state. A board that loses its network can keep an open-looking socket until the runtime notices, and during that time `/status` reports `connected` and each proxied request waits the full 90 s (R5.6).
 
 The UI "online" flag comes from `POST /v1/boards/list`, which asks the relay `/status` for every board (`isConnected`). `devices.status` is set to `online` on connect (R4.5), is never set back, and `list` does not read it.
 
-- R8.1 **[planned]** WHEN the relay has seen no frame or ping response from an agent socket for longer than a liveness window, THE SYSTEM SHALL treat the socket as dead, report `connected = false` on `/status`, and close it. The window and the signal (last frame, protocol ping reply, or an application heartbeat) are an open design decision.
-- R8.2 **[planned]** IF the agent socket is dead by R8.1, THEN `POST /proxy` SHALL return `503 DEVICE_OFFLINE` at once instead of waiting 90 s, and pending requests SHALL be rejected when the socket is declared dead.
-- R8.3 **[planned]** WHEN the liveness state changes, THE SYSTEM SHALL keep `devices.last_seen_at` current and SHALL either update `devices.status` to match or stop writing it, so that no column claims `online` for a board that is not connected.
-- R8.4 **[planned]** THE SYSTEM SHALL derive the cockpit "online" flag only from the liveness-aware `/status`.
-- R8.5 **[planned]** WHEN the agent opens a connection, THE SYSTEM SHALL NOT drop a healthy socket because of a quiet period alone: the window SHALL be longer than the agent's 20 s ping interval plus its 10 s ping timeout.
+- R8.1 **[open]** WHEN the relay has seen no frame or ping response from an agent socket for longer than a liveness window, THE SYSTEM SHALL treat the socket as dead, report `connected = false` on `/status`, and close it. The window and the signal (last frame, protocol ping reply, or an application heartbeat) are an open design decision.
+- R8.2 **[open]** IF the agent socket is dead by R8.1, THEN `POST /proxy` SHALL return `503 DEVICE_OFFLINE` at once instead of waiting 90 s, and pending requests SHALL be rejected when the socket is declared dead.
+- R8.3 **[open]** WHEN the liveness state changes, THE SYSTEM SHALL keep `devices.last_seen_at` current and SHALL either update `devices.status` to match or stop writing it, so that no column claims `online` for a board that is not connected.
+- R8.4 **[open]** THE SYSTEM SHALL derive the cockpit "online" flag only from the liveness-aware `/status`.
+- R8.5 **[open]** WHEN the agent opens a connection, THE SYSTEM SHALL NOT drop a healthy socket because of a quiet period alone: the window SHALL be longer than the agent's 20 s ping interval plus its 10 s ping timeout.
 
-### R9. Revoked token retention **[planned]**
-- R9.1 **[planned]** THE SYSTEM SHALL define how long a `revoked_devices` row is kept, and delete rows older than that. Today rows never expire. The retention period is an open decision: a longer period tells a board that was offline for a long time that it was removed, while a shorter one makes a late board see a plain `401` and keep its pairing.
-- R9.2 **[planned]** WHEN a revoked row has expired and its board connects, THE SYSTEM SHALL answer `401 DEVICE_UNAUTHORIZED`, and the agent SHALL keep retrying without a reset (R2.3).
+### R9. Revoked token retention **[open]**
+- R9.1 **[open]** THE SYSTEM SHALL define how long a `revoked_devices` row is kept, and delete rows older than that. Today rows never expire. The retention period is an open decision: a longer period tells a board that was offline for a long time that it was removed, while a shorter one makes a late board see a plain `401` and keep its pairing.
+- R9.2 **[open]** WHEN a revoked row has expired and its board connects, THE SYSTEM SHALL answer `401 DEVICE_UNAUTHORIZED`, and the agent SHALL keep retrying without a reset (R2.3).
 
 ### R10. Node emulator (`apps/board-emu`)
 **User story:** As a developer, I want a Docker `x86_64` node that runs the edge API and the agent, so the relay can be verified without hardware.
@@ -121,8 +121,15 @@ The UI "online" flag comes from `POST /v1/boards/list`, which asks the relay `/s
 - R10.4 WHEN the container receives `INT` or `TERM`, THE SYSTEM SHALL stop the agent (if running) and the API.
 - R10.5 THE SYSTEM SHALL NOT include `kiro-cli` or Ollama in the emulator image.
 
-### R11. Test coverage **[planned]**
-- R11.1 **[planned]** THE SYSTEM SHALL have automated Cloud Relay tests (Vitest with a local relay emulator) for `GET /v1/agent/connect`: `401` without a token, `401` with an unknown token, `410` with the header for a revoked token, and `101` for a valid token.
-- R11.2 **[planned]** THE SYSTEM SHALL have a Cloud Relay test for relay `/disconnect` (close code `4410`, pending requests rejected), for `/status`, and for the `503`, `504` and replaced-socket paths of `/proxy`.
-- R11.3 **[planned]** THE SYSTEM SHALL have a Cloud Relay test of a streamed proxy response (header, chunk, end, and the idle abort).
-- R11.4 **[planned]** THE SYSTEM SHALL have agent tests for the backoff sequence (1, 2, 4, 8, 16, 30, 30 s and the reset to 1 s), the ping settings, streaming frames (R3.1, R3.2), header filtering (R1.5, R1.6), concurrent serving (R1.8), and the `405` method guard (R1.4).
+### R11. Test coverage **[open]**
+- R11.1 **[open]** THE SYSTEM SHALL have automated Cloud Relay tests (Vitest with a local relay emulator) for `GET /v1/agent/connect`: `401` without a token, `401` with an unknown token, `410` with the header for a revoked token, and `101` for a valid token.
+- R11.2 **[open]** THE SYSTEM SHALL have a Cloud Relay test for relay `/disconnect` (close code `4410`, pending requests rejected), for `/status`, and for the `503`, `504` and replaced-socket paths of `/proxy`.
+- R11.3 **[open]** THE SYSTEM SHALL have a Cloud Relay test of a streamed proxy response (header, chunk, end, and the idle abort).
+- R11.4 **[open]** THE SYSTEM SHALL have agent tests for the backoff sequence (1, 2, 4, 8, 16, 30, 30 s and the reset to 1 s), the ping settings, streaming frames (R3.1, R3.2), header filtering (R1.5, R1.6), concurrent serving (R1.8), and the `405` method guard (R1.4).
+
+## Open questions
+
+- Q1. File explorer chunks (128 KB of data, about 175 KB as base64 in a JSON body, `workspace-files-and-preview` R4) and app preview screenshots (one JPEG, quality 72, in one reply) cross the relay as single frames, and the agent reads each local response whole (`handle_proxy_frame`). What frame or message size limit applies on the Cloud Relay and on `DeviceRelay`, and should this spec carry a frame-size requirement (a maximum body size for the agent, the relay and the BFF, and the error code when it is exceeded)? Task 23.
+- Q2. Which liveness signal and window should R8 use: an agent application heartbeat, the protocol ping reply, or a runtime auto-response timestamp? (R8.1, task 18)
+- Q3. How long should `revoked_devices` rows be kept? Owned by `board-lifecycle` task 17 (R9.1, task 20 here).
+- Q4. Should the relay reject `HEAD`, or the agent allow it? (R1.4, R6.3, task 21)

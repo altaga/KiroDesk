@@ -50,7 +50,7 @@ The queue never feeds the trust list. This is deliberate for now (R5.6) and trac
 
 `POST /api/router/decide` returns `{decision, compressed_history, chars_saved}` and has no side effect. The cockpit calls it before a new run (not on resume) and only adds `estimated_credits_saved` to a running total; it does not display `reason` or `target_mode` (R1.10 open). The run itself carries `mode_override` (`kiro_cli` when agents, spec mode, MCP servers, workflows or a resume are used; else the picker value, or null for auto).
 
-The board is the ceiling. `KiroRunner.resolve_mode` rejects `kiro_cli` on a `local` board with `KIRO_MODE_FORBIDDEN` and always allows `local` (R1.6). In `local` mode a board-health question is answered from `get_node_metrics` with `credits_used = 0`, and anything else goes to Ollama (R1.7). The BFF sets `liveKiroRun` when `mode_override !== "local"`, so an "auto" run counts toward the monthly credit check even if the board later answers locally (R1.8).
+The board is the ceiling. `KiroRunner.resolve_mode` rejects `kiro_cli` on a `local` board with `KIRO_MODE_FORBIDDEN` and always allows `local` (R1.6). In `local` mode a board-health question is answered from `get_node_metrics` with `credits_used = 0`, and anything else goes to Ollama (R1.7). The cockpit's Auto choice sends no `mode_override`, so the board's `KIRO_ENGINE_MODE` decides; the router result only feeds the "credits saved" counter. There is no monthly credit check in the BFF any more (R1.8 removed).
 
 `compress_history` (R2): if the total exceeds `max_chars` and there are more than 4 messages, it keeps the last 4, builds one `system` summary of the older turns within `max(160, max_chars - recent_chars)`, and reports `max(0, old - new)`. The cockpit sends `history: []`, so this helper is unused in production (R2.5 open).
 
@@ -129,7 +129,7 @@ Open: bounding and retention (R5.9), audit view (R5.10), and explaining or linki
 ## Edge surface (R6, R7)
 
 - `get_node_metrics` reads stdlib and `/proc` and `/sys` sources; each optional source returns `None` on failure. Services come from `systemctl show` for an allow-listed unit set, without a shell.
-- `resolve_workspace_path` rejects empty, NUL and absolute paths, resolves symlinks, requires `is_relative_to(root)`, then checks `_SENSITIVE_SEGMENTS`, `.env.*` and the key suffixes. Listings skip sensitive entries and entries resolving outside the root. File reads are capped at 131072 bytes.
+- `resolve_workspace_path` rejects empty, NUL and absolute paths, resolves symlinks, requires `is_relative_to(root)`, then checks `_SENSITIVE_SEGMENTS`, `.env.*` and the key suffixes. Listings skip sensitive entries and entries resolving outside the root. File reads are capped at 131072 bytes. `_is_sensitive_parts` also hides `.kd-upload-*` staging files. Writes, uploads and the preview are designed in `workspace-files-and-preview`.
 
 ## Error codes
 
@@ -143,12 +143,12 @@ Open: bounding and retention (R5.9), audit view (R5.10), and explaining or linki
 | R1.5 | `router/routes.py` (no side effects) | none |
 | R1.6 | `KiroRunner.resolve_mode` | `test_security_hardening.py::test_local_board_refuses_kiro_cli_but_allows_local` |
 | R1.7 | `runner.py` local branch, `get_node_metrics` | `test_kiro_engine.py::test_local_board_health_query_returns_real_telemetry_and_services_tables` |
-| R1.8 | `bff.ts` `liveKiroRun` | none |
+| R1.8 | removed (no code) | none |
 | R1.9 | `RouterDecideRequest` | 401 path in `test_router_and_approval_endpoints_lifecycle` |
 | R1.10 | Open: `DeskShell.tsx` / `Conversation.tsx` | none |
 | R2.1 to R2.4 | `context.py` `compress_history` | `test_compress_history_compacts_only_when_oversized` |
 | R2.5 | Open: `DeskShell.tsx` sends `history: []` | none |
-| R3.1 to R3.6 | `guardrails.py` `evaluate_action` | `test_guardrails_classify_safe_approval_and_blocked`, `test_security_phase2.py::test_guardrails_close_known_bypasses`, `::test_guardrails_still_allow_ordinary_work` |
+| R3.1 to R3.6 (R3.3 incl. `bulk_delete`) | `guardrails.py` `evaluate_action` | `test_guardrails_classify_safe_approval_and_blocked`, `test_security_phase2.py::test_guardrails_close_known_bypasses`, `::test_guardrails_still_allow_ordinary_work` |
 | R3.7 | Open: shared rule table for `guardrails.py` and `guard.py` | none |
 | R4.1 to R4.3 | `runner.py` pending block, `grants.issue` | `test_security_hardening.py::test_write_is_trusted_only_for_the_prompt_the_board_raised`, `test_security_phase2.py::test_blocked_command_is_never_offered_for_approval` |
 | R4.4 | `_preflight_kiro_cli`, `grants.consume` | `test_security_hardening.py` (grant tests) |

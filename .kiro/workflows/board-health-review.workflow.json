@@ -18,13 +18,13 @@
               "type": "step",
               "id": "telemetry",
               "agent": "kd-board-ops",
-              "prompt": "Check this board with the board tools: CPU/GPU temperature, memory, disk, load and every service state. Focus: {{focus}}. Report concrete numbers and mark anything unhealthy. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+              "prompt": "Follow the board-triage skill. Use the board tools for temperatures, memory, disk, load, uptime and every service state; read logs only for unhealthy services. Focus: {{focus}}. Report concrete numbers with units and mark anything unhealthy. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
             },
             {
               "type": "step",
               "id": "workspace",
               "agent": "kd-inspector",
-              "prompt": "Inspect this workspace read-only and report what changed recently, which specs have open tasks and anything that looks risky. Focus: {{focus}}. Cite file paths. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
+              "prompt": "Inspect this workspace read-only: which specs have open tasks (count per spec from tasks.md), which [open] requirements look urgent, and anything risky in .kiro/ (agents that allow write or shell, hooks missing from .kiro/hooks/security-guard.json). Focus: {{focus}}. Cite file paths. When you are done, call send_message with severity success and put your complete findings in the message text. The next step only sees that text."
             }
           ]
         },
@@ -32,7 +32,7 @@
           "type": "step",
           "id": "report",
           "agent": "kd-inspector",
-          "prompt": "Merge the findings below into one short, ranked list (most urgent first) with a recommended next action for each item.\n\nBoard telemetry findings:\n{{steps.telemetry.output}}\n\nWorkspace inspection findings:\n{{steps.workspace.output}} When you are done, call send_message with severity success and put the complete report in the message text."
+          "prompt": "Merge the findings below into one short report: first a one-line overall status (healthy, warning or critical), then a ranked list (most urgent first) with one recommended next action each, phrased as steps for the operator to approve. If a branch failed, say which one.\n\nBoard telemetry findings:\n{{steps.telemetry.output}}\n\nWorkspace inspection findings:\n{{steps.workspace.output}}\nWhen you are done, call send_message with severity success and put the complete report in the message text."
         }
       ]
     }

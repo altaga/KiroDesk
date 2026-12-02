@@ -34,7 +34,7 @@ New setting `kirodesk_chat_root: Path = ~/.local/share/kirodesk/chats` in `confi
 
 - `ChatStore` (`app/chat/store.py`), cached with `lru_cache` like the other stores (added to both clear lists in `tests/conftest.py`).
 - Safety check on first use: resolve the root, refuse a symlink, and refuse if `is_relative_to` the workspace root or projects root (R2.2). The result is cached. A failure gives 503 `CHAT_STORE_UNSAFE`.
-- The `KIRODESK_DB_PATH` data directory is not reused: on KiroFriend it sits inside the workspace (`apps/api/data`), which the file browser and Kiro tools can read.
+- The `KIRODESK_DB_PATH` data directory is not reused: on KiroFriend it sits inside the workspace (`apps/api/data`), which the file explorer and Kiro tools can read.
 - Writes: `meta.json` through `tempfile.mkstemp` plus `os.replace` (the `assets._write_atomic` pattern). Turns are appended to `turns.jsonl`, then flushed and fsynced. `meta.turns` is updated after the append, so a crash mid-write leaves at most one partial last line, which the reader skips.
 - One `asyncio.Lock` per `(user, chat)`, kept in a dict on the store. This assumes the edge API runs one worker process, as the systemd unit does today (check in task 1).
 - Directories are created with mode 0700 and files with 0600.
@@ -137,4 +137,4 @@ Members migrate their own chats the same way. The Cloud Relay only ever acts for
   - factory reset removes the chat root (with `allow_in_tests`)
 - `apps/api/tests/test_chat_titles.py`: Ollama mocked with `httpx.MockTransport` for a good title, noisy output cleaned, empty or too-long output (fallback), timeout and connection error (fallback, save still 201), and a user rename before the model answers (kept).
 - `test_board_agent*.py`: `x-kd-user` is forwarded and other headers are still dropped.
-- `apps/web`: `npx tsc --noEmit`. There is no web or Cloud Relay test runner, so the BFF and Cloud Relay flows are checked by hand on production after deploy (see `tasks.md`).
+- `apps/web`: `npx tsc --noEmit`. There is no web or Cloud Relay test runner (owned by `operator-cockpit-web` task 6 and `outbound-relay-and-agent` task 15), so the BFF and Cloud Relay flows are checked by hand on production after deploy (see `tasks.md`).

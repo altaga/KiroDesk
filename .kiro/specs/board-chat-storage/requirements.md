@@ -28,7 +28,7 @@ Related: this spec answers `board-lifecycle` R12.1 (chats of a removed board).
 ## R2. Where chats are stored on the board
 
 - R2.1 THE SYSTEM SHALL store chats under `KIRODESK_CHAT_ROOT`, by default `~/.local/share/kirodesk/chats`.
-- R2.2 IF the resolved chat root is inside `KIRO_WORKSPACE_ROOT` or `KIRODESK_PROJECTS_ROOT`, or is a symlink, THEN every `/api/chats*` route SHALL return 503 `CHAT_STORE_UNSAFE`, so Kiro tools and the file browser can never read chat content.
+- R2.2 IF the resolved chat root is inside `KIRO_WORKSPACE_ROOT` or `KIRODESK_PROJECTS_ROOT`, or is a symlink, THEN every `/api/chats*` route SHALL return 503 `CHAT_STORE_UNSAFE`, so Kiro tools and the file explorer (`workspace-files-and-preview`) can never read chat content.
 - R2.3 THE SYSTEM SHALL keep each user's chats in `users/<user id>/chats/<chat id>/`, with `meta.json` (title, title source, project, agent, mode, model, MCP servers, Kiro session id, created and updated times) and `turns.jsonl` (one turn per line).
 - R2.4 THE SYSTEM SHALL build every path from ids that match `^[A-Za-z0-9_-]{1,64}$`, resolve it, and require it to stay inside the user's directory. IF the check fails, THEN it SHALL return 404 `NOT_FOUND`.
 - R2.5 THE SYSTEM SHALL write `meta.json` atomically (temp file and replace), and SHALL append turns with a flush and fsync, holding one lock per chat while it writes.
@@ -101,16 +101,18 @@ Related: this spec answers `board-lifecycle` R12.1 (chats of a removed board).
 
 - R12.1 THE SYSTEM SHALL give every user of a board their own workspace at `KIRODESK_USERS_ROOT/<user id>/workspace`, created on first use with the `.kiro` skeleton of `create_project` and the guard hooks.
 - R12.2 THE owner's workspace SHALL be the board's current workspace (`KIRO_WORKSPACE_ROOT`), so nothing the owner has today moves.
-- R12.3 THE SYSTEM SHALL resolve every workspace-scoped request (files, `.kiro` viewer, agents, steering, skills, hooks, workflows, MCP servers, memory, projects, runs) against the workspace of the user in `X-KD-User`, and SHALL return 404 for anything outside it.
+- R12.3 THE SYSTEM SHALL resolve every workspace-scoped request (files and the file explorer routes `/api/edge/files`, `/api/edge/file` and `/api/edge/fs/*`, the app preview `/api/edge/preview`, `.kiro` viewer, agents, steering, skills, hooks, workflows, MCP servers, memory, projects, runs) against the workspace of the user in `X-KD-User`, and SHALL return 404 for anything outside it. [open]
 - R12.4 A user's projects SHALL live under `KIRODESK_USERS_ROOT/<user id>/projects/` (the owner's under `KIRODESK_PROJECTS_ROOT`). Users SHALL NOT see each other's projects.
 - R12.5 THE SYSTEM SHALL let members change the settings of their own workspace. Owner-only SHALL remain: the board's Kiro account, removing the board, members and invitations.
 - R12.6 Memories SHALL be stored with the user's workspace scope only. A member SHALL NOT create or see board-wide (`Global`) memories.
 - R12.7 Shared by all users of a board, read-only for members: the board's Kiro account and credits, the `board` MCP server, telemetry and the guard hooks.
 - R12.8 Kiro runs SHALL use the user's workspace (or one of the user's projects) as the working directory, so Kiro reads only that user's files.
+- R12.9 UNTIL R12.3 is built, THE BFF SHALL keep `/api/edge/fs/*` and `/api/edge/preview` owner-only (403 for members, every method), because the workspace is shared and a member would change the owner's files. WHEN R12.3 ships, THE SYSTEM SHALL scope these routes to the caller's workspace and apply the decision of Q5 on member access. The owner-only rule exists today in `apps/web/src/lib/bff.ts` (see `workspace-files-and-preview` R6.1). [open]
 
 ## Open questions
 
 - Q1. D7 says users may delete anything in their workspace. Should deleting a chat still archive it on the board (D3), or delete it for real like the rest?
 - Q2. Should an owner be able to read members' chats on their own board? Today they cannot, and this spec keeps that.
 - Q3. A member's new workspace: start empty (skeleton only), or start from a copy of the owner's steering and agents?
+- Q5. Once workspaces are per user, may members edit, upload and delete files, and open the app preview, in their own workspace? Today those routes are owner-only (R12.9; `workspace-files-and-preview` Q1).
 - Q4. kiro-cli keeps memory in the board account's home folder, shared by everyone who runs it. R12.6 relies on workspace scopes; check in task 26 that a member's run cannot read another workspace's memories.

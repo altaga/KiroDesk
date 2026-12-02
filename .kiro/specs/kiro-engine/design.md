@@ -56,7 +56,7 @@ sequenceDiagram
 `resolve_mode` returns `local` when the request asks for it, raises `KIRO_MODE_FORBIDDEN` for `kiro_cli` on a `local` board, and returns the board mode otherwise. `Settings.kiro_engine_mode` is an `EngineMode` enum, so an unknown value fails at load. The test lock (`is_test_environment`, `PYTEST_CURRENT_TEST`) is checked first in `_preflight_kiro_cli` and again in `SessionRunGuard.acquire`; `allow_live_in_tests=True` is used only by tests that stub `create_subprocess_exec`.
 
 ### 2. Preflight order (R2)
-`_preflight_kiro_cli` runs, in order: test lock, `shutil.which(KIRO_CLI_BIN)`, auth (`KIRO_API_KEY`, else `kiro-cli whoami` exit code with the sanitized env and a 5 s timeout), `require_known_agent`, `ensure_security_hooks` (when `KIRO_REQUIRE_GUARD_HOOKS`), `validate_approval_tokens`, `SessionRunGuard.acquire`, `ApprovalGrantStore.consume`. Every step before `acquire` fails without counting a run (R2.5). `consume` runs after `acquire`, so a failed grant check today costs a slot (R2.6, planned: move `consume` before `acquire`, or release the slot when `consume` raises).
+`_preflight_kiro_cli` runs, in order: test lock, `shutil.which(KIRO_CLI_BIN)`, auth (`KIRO_API_KEY`, else `kiro-cli whoami` exit code with the sanitized env and a 5 s timeout), `require_known_agent`, `ensure_security_hooks` (when `KIRO_REQUIRE_GUARD_HOOKS`), `validate_approval_tokens`, `SessionRunGuard.acquire`, `ApprovalGrantStore.consume`. Every step before `acquire` fails without counting a run (R2.5). `consume` runs after `acquire`, so a failed grant check today costs a counted run (R2.6, open: move `consume` before `acquire`, or release the slot when `consume` raises).
 
 ### 3. Command line and environment (R3, R4.2)
 `build_kiro_argv` produces:
@@ -85,13 +85,15 @@ kiro-cli chat --no-interactive --output-format stream-json
 - `consume` matches each token to an unused, unexpired grant with the same `session_id` and `kiro_session_id == resume_id`, and marks all of them used only if every token matches. The store is in memory (R5.6).
 
 ### 6. Run caps (R6)
-`SessionRunGuard` keeps `sessions[session_id]` and `daily["<account>|<YYYY-MM-DD UTC>"]`. `account_of` takes the `u<id>_` prefix the BFF adds, else `direct`. After each admitted run it writes `{sessions, daily}` atomically (`.tmp` + `os.replace`) to `run-guard.json` under the data directory; on load it keeps only today's daily keys. More than 5000 sessions are trimmed to the most used. A damaged or unwritable file falls back to memory; the monthly credit limit in the BFF and Cloud Relay still applies. `acquire` returns immediately for `local` (R6.5).
+`SessionRunGuard` keeps `sessions[session_id]` and `daily["<account>|<YYYY-MM-DD UTC>"]`. `account_of` takes the `u<id>_` prefix the BFF adds, else `direct`. After each admitted run it writes `{sessions, daily}` atomically (`.tmp` + `os.replace`) to `run-guard.json` under the data directory; on load it keeps only today's daily keys. More than 5000 sessions are trimmed to the most used. A damaged or unwritable file falls back to memory; the Kiro plan's own credit limit still applies, because KiroDesk sets none.
 
-**Multi-approval accounting (R6.4, open).** Each approval resumes Kiro in a new counted run. With the default cap of 3, the first run and two approvals use every slot. Options for task 18:
+Both caps default to 0, which the constructor turns into `None`: `acquire` still counts and saves every live run but never refuses, and `remaining()` returns `None` unless a cap is set (`Settings` validates `ge=0`; the guard raises `ValueError` for a negative value). A positive value turns the cap on (R6.1, R6.2, R6.6, R6.7). `acquire` returns immediately for `local` (R6.5).
+
+**Multi-approval accounting (R6.4, open).** Each approval resumes Kiro in a new counted run. The problem exists only when an operator sets a per-session cap: with a cap of 3, the first run and two approvals use every slot. Options for task 18:
 
 | Option | Effect | Risk |
 |---|---|---|
-| A. Raise the default (for example 10) | No code change beyond the default | Larger blast radius for a runaway session |
+| A. Raise the cap an operator sets (for example 10) | No code change | Larger blast radius for a runaway session |
 | B. Do not count a run that consumes a grant | Approvals are free against the session cap; daily cap still counts | A long approval chain is bounded only by the daily cap and credits |
 | C. Count per task: a resumed run with a valid grant reuses the slot of the run that raised the prompt | Matches operator intent | Needs the grant to carry the originating run, more state |
 
@@ -105,7 +107,7 @@ Recommendation: C, falling back to B. The operator decides in task 18.
 
 `guard.py` reads the hook payload from stdin, walks every string, matches command keys against `DENIED_COMMANDS` and path keys against `DENIED_WRITE_PATHS`, and exits 2 with a reason on stderr. It exits 0 on an empty or non-JSON payload (Kiro's permission rules still apply).
 
-**Rule parity (R7.5, open).** The two rule sets differ today:
+**Rule parity (R7.5, open, task 13).** The guardrails also hold the `bulk_delete` class (recursive `rm`, `find -delete`, `git clean -d`, `rimraf` and more; see `workspace-files-and-preview` R3.5). Whether `guard.py` blocks each of those forms has not been checked here; the parity test of task 13 must cover them. The two rule sets differ today:
 
 | Rule | `guardrails.py` | `guard.py` |
 |---|---|---|
@@ -171,7 +173,7 @@ Headless `kiro-cli chat --no-interactive` sends `/hooks`, `/sandbox` and similar
 | R2.3 | `agents.py` `require_known_agent` | `test_kiro_remote_agent.py` |
 | R2.4 | `security_hooks.py` `ensure_security_hooks` | `test_security_phase2.py` |
 | R2.5 | `_preflight_kiro_cli` order | `test_kiro_engine.py` (auth failure leaves `used == 0`), `test_security_phase2.py` (guard failure leaves `used == 0`) |
-| R2.6 | `_preflight_kiro_cli` order (planned change) | open (task 19) |
+| R2.6 | `_preflight_kiro_cli` order (open change) | open (task 19) |
 | R3.1–R3.6 | `runner.py` `build_kiro_argv` | `test_kiro_engine.py::test_build_kiro_argv_and_sanitized_env`, `::test_build_argv_adds_sandbox_and_mcp_flags_only_when_requested`, `test_kiro_remote_agent.py` |
 | R3.7 | `runner.py` `build_child_env`, `_stream_kiro_cli` | `test_kiro_engine.py::test_build_kiro_argv_and_sanitized_env` |
 | R3.8 | `agent_admin.py` `ensure_generated_agent`; `runner.py` `_effective_agent` | `test_agent_admin.py` |
@@ -182,13 +184,14 @@ Headless `kiro-cli chat --no-interactive` sends `/hooks`, `/sandbox` and similar
 | R5.1 | `normalizer.py` `_info_update`, `flush`; `runner.py` gate handling | `test_kiro_remote_agent.py` |
 | R5.2, R5.4–R5.6 | `grants.py` `ApprovalGrantStore`; `runner.py` issue and consume | `test_security_hardening.py` |
 | R5.3 | `runner.py` + `guardrails.py` `evaluate_action` | `test_security_phase2.py` (`blocked_reason`) |
-| R6.1–R6.3, R6.5 | `guard.py` `SessionRunGuard` | `test_kiro_engine.py`, `test_security_phase2.py` (restart, daily cap, other account) |
-| R6.4 | `guard.py` / `grants.py` (planned) | open (task 18) |
+| R6.1–R6.3, R6.5 | `guard.py` `SessionRunGuard` | `test_kiro_engine.py`, `test_run_caps.py`, `test_security_phase2.py` (restart, daily cap, other account) |
+| R6.4 | `guard.py` / `grants.py` (open) | open (task 18) |
+| R6.6, R6.7 | `guard.py` (`or None`, `remaining`), `config.py` `kiro_max_runs_per_*` | `test_run_caps.py` |
 | R7.1–R7.3 | `security_hooks.py` | `test_security_phase2.py` |
 | R7.4 | `.kiro/hooks/guard.py`, `audit.py`, `security-guard.json` | Verified on the board 2026-11-30; no automated test |
-| R7.5 | shared rule table (planned) | open (task 13) |
+| R7.5 | shared rule table (open) | open (task 13) |
 | R8.1 | `build_kiro_argv`, `Settings.kiro_sandbox` | `test_kiro_engine.py::test_build_argv_adds_sandbox_and_mcp_flags_only_when_requested` (argv only); runner-level test open (task 17) |
-| R8.2–R8.4 | `normalizer.py`, `runner.py`, `packages/shared`, cockpit (planned) | open (tasks 14–16) |
+| R8.2–R8.4 | `normalizer.py`, `runner.py`, `packages/shared`, cockpit (open) | open (tasks 14–16) |
 | R9.1 | `ndjson.py`, `normalizer.py` | `test_kiro_engine.py::test_ndjson_parser_handles_flat_and_acp_stream_json`, `::test_ndjson_and_runner_parse_kiro_v3_stream_json_without_duplication` |
 | R9.2 | `runner.py` `_stream_kiro_cli` | `test_kiro_engine.py::test_runner_subprocess_streams_stdout_json_lines`, `test_kiro_remote_agent.py::test_runner_halts_on_question_and_reports_resumable_session` |
 | R9.3–R9.5 | `runner.py` `_stream_kiro_cli`, `_terminate_process` | no dedicated test (task 20) |
