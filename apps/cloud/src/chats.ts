@@ -343,13 +343,9 @@ async function usageCheck(request: Request, ctx: Ctx): Promise<Response> {
   const body = await readBody(request, []);
   const userId = ctx.userId;
   if (!body || !userId) return fail(ctx, "VALIDATION_ERROR", "Invalid request body.", 422);
-  const { used, limit } = await monthUsage(ctx.env, userId);
-  return ok(ctx, {
-    used,
-    limit,
-    remaining: limit === null ? null : Math.max(0, Math.round((limit - used) * 10000) / 10000),
-    exceeded: limit !== null && used >= limit,
-  });
+  // Display only: KiroDesk sets no credit limit; the board's Kiro plan has its own.
+  const { used } = await monthUsage(ctx.env, userId);
+  return ok(ctx, { used, limit: null, remaining: null, exceeded: false });
 }
 
 async function usageRecord(request: Request, ctx: Ctx): Promise<Response> {

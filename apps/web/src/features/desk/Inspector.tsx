@@ -309,7 +309,7 @@ export function Inspector(p: Props) {
                   <span style={{ inlineSize: `${pct}%` }} />
                 </div>
               ) : (
-                <p className="kd-empty-note">Unlimited allowance.</p>
+                <p className="kd-empty-note">No KiroDesk credit limit: runs use the board&apos;s own Kiro plan.</p>
               )}
               <dl>
                 <Row label="This chat" value={`${money(p.chatCredits)} cr`} />

@@ -79,8 +79,3 @@ export async function recordUsage(sessionToken: string, credits: number): Promis
   await authCall("/v1/usage/record", { credits }, "POST", sessionToken);
 }
 
-export async function usageExceeded(sessionToken: string): Promise<boolean> {
-  const res = await authCall<{ exceeded: boolean }>("/v1/usage/check", {}, "POST", sessionToken);
-  if (res.status !== 200 || !res.data) throw new Error("usage check failed");
-  return res.data.exceeded;
-}

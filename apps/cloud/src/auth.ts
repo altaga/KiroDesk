@@ -271,7 +271,8 @@ async function register(request: Request, ctx: Ctx): Promise<Response> {
   if (existing) return fail(ctx, "EMAIL_TAKEN", "An account with this email already exists.", 409, "email");
 
   await ctx.env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash, role, monthly_credit_limit) VALUES (?, ?, ?, 'member', 10)",
+    // No credit limit: runs spend the board's own Kiro plan.
+    "INSERT INTO users (id, email, password_hash, role, monthly_credit_limit) VALUES (?, ?, ?, 'member', NULL)",
   )
     .bind(userId, email, storedHash)
     .run();

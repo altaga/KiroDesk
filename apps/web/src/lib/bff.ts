@@ -3,7 +3,7 @@ import "server-only";
 import { NextRequest, NextResponse } from "next/server";
 
 import { scopeSessionId, sessionPrefix, tokenFromRequest, userFromToken } from "@/lib/auth";
-import { meterRunStream, recordUsage, usageExceeded } from "@/lib/meter";
+import { meterRunStream, recordUsage } from "@/lib/meter";
 
 const ALLOWED_UPSTREAM_PATTERNS: RegExp[] = [
   /^\/health$/,
@@ -376,20 +376,9 @@ export async function proxyToEdgeApi(
     }
   }
 
+  // No credit cap in KiroDesk: runs spend the credits of the Kiro account signed in on the board,
+  // and that plan's own limit applies. Usage is still metered for the "credits used" display.
   const isRunStream = upstreamPath === "/api/kiro/runs/stream" && request.method === "POST";
-  if (isRunStream && liveKiroRun) {
-    try {
-      if (await usageExceeded(sessionToken)) {
-        return jsonBffError(
-          "CREDIT_LIMIT_REACHED",
-          "Your monthly Kiro credit allowance is used up. Ask the workspace owner to raise it.",
-          402,
-        );
-      }
-    } catch {
-      return jsonBffError("AUTH_UNAVAILABLE", "Usage service is unavailable.", 503);
-    }
-  }
 
   try {
     const upstreamRes = await fetch(targetUrl, {

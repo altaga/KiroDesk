@@ -73,7 +73,7 @@ KiroDesk tracks its own engineering rules, specifications, and automation direct
 The board's `KIRO_ENGINE_MODE` is a ceiling: a request may step down to `local`, but a `kiro_cli` request on a `local` board is refused (`403 KIRO_MODE_FORBIDDEN`).
 
 Safeguards built into `apps/api/app/kiro/`:
-- `SessionRunGuard` caps live runs per session (`KIRO_MAX_RUNS_PER_SESSION`, `429 KIRO_RUN_LIMIT_REACHED`) and per account per UTC day (`KIRO_MAX_RUNS_PER_DAY`, default 30, `429 KIRO_DAILY_LIMIT_REACHED`). Counts are saved next to the edge database, so a restart does not reset them. The monthly credit limit per user is enforced by the web app and the Worker.
+- `SessionRunGuard` caps live runs per session (`KIRO_MAX_RUNS_PER_SESSION`, `429 KIRO_RUN_LIMIT_REACHED`) and per account per UTC day (`KIRO_MAX_RUNS_PER_DAY`, default 30, `429 KIRO_DAILY_LIMIT_REACHED`). Counts are saved next to the edge database, so a restart does not reset them. KiroDesk sets no credit limit: runs spend the credits of the Kiro account signed in on the board, and that plan's own limit applies.
 - Automated test runs (`PYTEST_CURRENT_TEST`) block live `kiro-cli` invocation (`403 KIRO_TEST_LOCK`).
 - `KIRO_TRUST_TOOLS` accepts read-only tools only: wildcards, `all`, option-like tokens and write or shell tools (`write`, `fs_write`, `shell`, `execute_bash`) are rejected at config validation.
 - Write and shell access is granted per action: when Kiro stops for approval, the board records a single-use grant (30 minutes) for that session and Kiro session, and only a resume that presents it is trusted (`403 APPROVAL_NOT_GRANTED` otherwise). Commands the guardrails forbid are never offered for approval.

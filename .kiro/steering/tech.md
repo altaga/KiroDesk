@@ -17,7 +17,7 @@ inclusion: always
 - `KIRO_ENGINE_MODE` accepts strictly two values, and the board's value is a ceiling (a request may only step down to `local`):
   - `local` (default): routes turns strictly to local Ollama.
   - `kiro_cli`: invokes headless `kiro-cli chat --no-interactive --output-format stream-json --trust-workspace` with an explicit `--trust-tools` allowlist, and reads JSON Lines from stdout.
-- `KIRO_MAX_RUNS_PER_SESSION` and `KIRO_MAX_RUNS_PER_DAY` (per account, UTC) cap live runs; counts persist across restarts. The monthly credit limit per user is enforced by the BFF and the Worker.
+- `KIRO_MAX_RUNS_PER_SESSION` and `KIRO_MAX_RUNS_PER_DAY` (per account, UTC) cap live runs; counts persist across restarts. There is no KiroDesk credit limit: runs spend the credits of the Kiro account signed in on the board, and that plan's own limit applies. Usage is metered for display only.
 - Automated test suites (`pytest`) must always force `KIRO_ENGINE_MODE=local` and never invoke `kiro-cli` live.
 
 ## Security & Tooling Invariants
