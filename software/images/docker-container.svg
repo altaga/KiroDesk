@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" role="img" aria-labelledby="t d">
+  <title id="t">KiroDesk Docker container node</title>
+  <desc id="d">Illustration of a container ship style stack of containers labelled API, agent, kiro-cli and preview, running on a host with a data volume.</desc>
+  <rect width="640" height="420" rx="16" fill="#0f172a"/>
+  <rect x="70" y="300" width="500" height="40" rx="8" fill="#334155" stroke="#64748b" stroke-width="2"/>
+  <text x="320" y="326" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#e2e8f0">Host: Windows, macOS or Linux with Docker (x86_64 or aarch64)</text>
+  <rect x="90" y="90" width="460" height="196" rx="12" fill="#0b3b66" stroke="#2496ed" stroke-width="3"/>
+  <text x="110" y="118" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="700" fill="#7cc4ff">kirodesk-node</text>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" text-anchor="middle" fill="#0f172a">
+    <rect x="115" y="140" width="95" height="52" rx="6" fill="#7cc4ff"/><text x="162" y="171">edge API</text>
+    <rect x="222" y="140" width="95" height="52" rx="6" fill="#a7e3a1"/><text x="269" y="171">relay agent</text>
+    <rect x="329" y="140" width="95" height="52" rx="6" fill="#f6d28b"/><text x="376" y="171">kiro-cli</text>
+    <rect x="436" y="140" width="95" height="52" rx="6" fill="#f4a6a6"/><text x="483" y="171">preview</text>
+    <rect x="115" y="204" width="203" height="52" rx="6" fill="#c4b5fd"/><text x="216" y="235">/data volume</text>
+    <rect x="329" y="204" width="202" height="52" rx="6" fill="#cbd5e1"/><text x="430" y="235">bubblewrap sandbox</text>
+  </g>
+  <text x="320" y="62" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="22" font-weight="700" fill="#2496ed">Docker container</text>
+  <text x="320" y="388" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#e2e8f0">Outbound only: no port is published on the host</text>
+</svg>

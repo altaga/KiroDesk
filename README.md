@@ -64,6 +64,37 @@ Adding a board is a five-step guided flow inside the cockpit. It finds the board
   <img src="docs/images/add-board.png" alt="Add board wizard at step one of five, Discover your board, with a how it works column" width="100%">
 </p>
 
+## Run your own node
+
+Anyone can run a node at home. Pick your hardware, follow its tutorial, and the node dials out to the relay, so you open no port on your router. Code, specs, keys and `.kiro/` stay on your machine.
+
+| Hardware | Tutorial |
+|---|---|
+| Docker on any PC or VM (x86_64 or aarch64) | [software/docker](./software/docker/TUTORIAL.md) |
+| Raspberry Pi 4 or 5, 64-bit Raspberry Pi OS | [software/raspberry-pi](./software/raspberry-pi/TUTORIAL.md) |
+| NVIDIA Jetson Orin Nano or newer, JetPack 6 | [software/jetson](./software/jetson/TUTORIAL.md) |
+
+The original Jetson Nano (Ubuntu 18.04) cannot run `kiro-cli`, which needs glibc 2.34 or newer.
+
+**Docker, the shortest route**
+
+```bash
+cd apps/board-node
+cp .env.example .env     # set KIRODESK_OPERATOR_TOKEN, CLOUD_URL and PAIRING_CODE
+docker compose up -d --build
+```
+
+**Raspberry Pi or Jetson**
+
+```bash
+sudo ./software/install-node.sh            # add --ollama on a Jetson, --sandbox for Kiro's sandbox
+sudo -u kirodesk /opt/kiro-desk/.venv/bin/python /opt/kiro-desk/apps/board-agent/desk_agent.py \
+  --pair KD-XXXX-XXXX --cloud-url https://<your-cloud-origin> --env-file /etc/kiro-desk/agent.env
+sudo systemctl enable --now kirodesk-agent
+```
+
+Get the `KD-XXXX-XXXX` code from **Boards, Add board** in the cockpit (valid 15 minutes). Then sign in to Kiro from the board panel. The folder [`software`](./software/) has no pre-built OS images: you flash the stock OS and the installer turns it into a node. To update a node, pull the repository and run the same install step again; it keeps your pairing and Kiro login.
+
 ## Each board has its own Kiro account
 
 Your KiroDesk login says who you are. The Kiro sign-in belongs to the board, so every run on it uses that account's credits, and two boards can use two different accounts.
@@ -232,6 +263,7 @@ Each plane has its own folder, so a claim above can be traced to its source.
 | [`apps/cloud`](./apps/cloud/) | Cloud Relay and Cloud DB migrations |
 | [`apps/api`](./apps/api/), [`apps/board-agent`](./apps/board-agent/) | Edge service and outbound agent |
 | [`apps/board-node`](./apps/board-node/) | Self-contained node container |
+| [`software`](./software/) | Home-node tutorials (Jetson, Raspberry Pi, Docker) and the aarch64 installer |
 | [`apps/board-mcp`](./apps/board-mcp/), [`powers`](./powers/) | Board telemetry MCP server and Kiro Power |
 | [`docs`](./docs/) | [Edge notes](./docs/EDGE_SETUP.md), [brand](./docs/BRAND.md), [Kiro tooling research](./docs/KIRO_TOOLS.md) |
 

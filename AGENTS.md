@@ -19,6 +19,7 @@ Always answer and write in English: the product, its specs and its reports are E
 | `apps/board-node` | Self-contained node container |
 | `apps/board-emu` | Docker node in local mode |
 | `apps/board-mcp` | `board` MCP server (`server.py`) |
+| `software` | Home-node tutorials (Jetson, Raspberry Pi, Docker), `install-node.sh` and the systemd units it installs |
 | `packages/shared` | Shared TypeScript DTOs |
 | `powers/kirodesk-board` | Kiro Power with the board MCP and `board-triage` skill |
 | `.kiro` | `specs`, `steering`, `agents`, `hooks`, `skills`, `workflows`, `settings` |
@@ -76,6 +77,7 @@ Other limits: Cloud Relay keeps at most 500 turns per chat and 20000 characters 
 | `KIRO_ENGINE_MODE` (ceiling: `local` or `kiro_cli`) | `KIRODESK_LOCAL_INFERENCE` (`auto`, `on`, `off`: whether Ollama is offered at all) |
 | Kiro plan and bonus credits (read from `/usage` on the board) | Per-turn credits recorded in chat history |
 | `apps/board-node` (full node: Kiro, relay, sandbox, preview) | `apps/board-emu` (local-mode Docker node) |
+| `software/` (tutorials and an installer that turns a stock OS into a node) | A pre-built flashable OS image (none exists) |
 | Custom agents `kd-*` | Workflow-only agents `wf-design-reviewer`, `wf-planner` |
 | KiroDesk run caps (`KIRO_MAX_RUNS_*`, default 0 = none) | The Kiro plan's credits (the only real limit) |
 | BFF allowlist (browser) | Agent path allowlist (relay) |
@@ -93,6 +95,7 @@ Checked on 2026-12-02.
 | Hosted app | verified: HTTP 200 | `kirodesk.vercel.app` |
 | CPU-only node, real read-only Kiro turn | verified: 19 s, 0.67 credits | evaluation node |
 | aarch64 board running this revision | not verified | none |
+| `software/install-node.sh` on a Raspberry Pi or Jetson | not verified: syntax checked with `bash -n` only | none |
 | Chat history stored on the board | planned, not implemented | `.kiro/specs/board-chat-storage` |
 
 Limits: spec task lists contain open items; read each `tasks.md` before claiming a requirement. No property-based tests exist.
@@ -140,6 +143,7 @@ Built for Kiroween 2026. Judge sign-in details are not stored in this repository
 4. Treating an approval as a standing grant.
 5. Adding a browser route without adding it to the BFF allowlist, or widening the allowlist with a wildcard.
 6. Showing demo or placeholder data in the product.
+7. Promising a flashable Jetson or Raspberry Pi image, or support for the original Jetson Nano (JetPack 4, glibc 2.27; `kiro-cli` needs 2.34+). `software/` ships tutorials and an installer only.
 
 ---
 

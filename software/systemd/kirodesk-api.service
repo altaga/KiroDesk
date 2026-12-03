@@ -1,0 +1,21 @@
+[Unit]
+Description=KiroDesk edge API (loopback only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kirodesk
+Group=kirodesk
+WorkingDirectory=/opt/kiro-desk/apps/api
+EnvironmentFile=/etc/kiro-desk/api.env
+Environment=HOME=/var/lib/kiro-desk
+ExecStart=/opt/kiro-desk/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
