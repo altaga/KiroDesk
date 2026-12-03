@@ -105,12 +105,12 @@ The cockpit reads the project's `.kiro/` folder from the board. Spec progress an
 
 <table>
   <tr>
-    <td align="center" valign="top" width="50%"><img src="docs/images/specs-panel.png" alt="Spec progress for eight specs, 106 of 191 tasks, followed by three runnable workflows" width="320"><br><sub>Specs and workflows</sub></td>
+    <td align="center" valign="top" width="50%"><img src="docs/images/specs-panel.png" alt="Spec progress list with task counts per spec, followed by runnable workflows" width="320"><br><sub>Specs and workflows</sub></td>
     <td align="center" valign="top" width="50%"><img src="docs/images/specs-mobile.png" alt="The same spec progress and workflows on a phone" width="260"><br><sub>The same panel on a phone</sub></td>
   </tr>
 </table>
 
-The numbers are this repository's real task lists, open items included. Agents and steering files can be created and edited from the same place.
+The numbers are this repository's real task lists as they stood at capture time, open items included. Agents and steering files can be created and edited from the same place.
 
 <table>
   <tr>
@@ -174,13 +174,13 @@ Kiro is the engine of the product: engineering turns run through headless `kiro-
 
 | Kiro feature | In this repository |
 |---|---|
-| Specs | Eight folders in [`.kiro/specs`](./.kiro/specs/) with requirements, design and tasks |
+| Specs | Nine folders in [`.kiro/specs`](./.kiro/specs/) with requirements, design and tasks |
 | Steering | Product, tech, structure, safety and language rules in [`.kiro/steering`](./.kiro/steering/) |
 | Hooks | Command guard, write guard, audit trail and secret scan in [`.kiro/hooks`](./.kiro/hooks/) |
-| Custom agents and workflows | `kd-board-ops`, `kd-inspector`, `kd-spec-writer`; board health review, spec to delivery, release gate |
-| MCP, skills and a Power | Read-only `board` server, three skills, [`kirodesk-board`](./powers/kirodesk-board/) |
+| Custom agents and workflows | `kd-board-ops`, `kd-inspector`, `kd-spec-writer`, `kd-fixer`; board health review, spec to delivery, release gate, bug fix |
+| MCP, skills and a Power | Read-only `board` server, four skills, [`kirodesk-board`](./powers/kirodesk-board/) |
 
-Agents are scoped by permission rather than by good intentions. The inspector is denied writes and shell access, and the spec writer may write only inside `.kiro/specs`.
+Agents are scoped by permission rather than by good intentions. The inspector is denied writes and shell access, the spec writer may write only inside `.kiro/specs`, and the fixer asks before every write.
 
 ## On-board inference is optional
 
@@ -220,7 +220,7 @@ The table lists what was checked on 2026-12-02 and where the evidence lives. Any
 
 ## Roadmap
 
-Eight specs track the work, and their task lists still have open items. The largest planned change is [board chat storage](./.kiro/specs/board-chat-storage/), which moves chat history from Cloud DB onto the board and is **not implemented yet**.
+Nine specs track the work, and their task lists still have open items. The largest planned change is [board chat storage](./.kiro/specs/board-chat-storage/), which moves chat history from Cloud DB onto the board and is **not implemented yet**.
 
 ## Code map
 

@@ -553,7 +553,7 @@ export function Inspector(p: Props) {
               <CapabilityCards compact disabled={p.runDisabled} onApply={p.onApplyCapability} />
             </Card>
             <Card title="Glossary">
-              <Glossary />
+              <Glossary localInference={p.status?.local_inference !== false} />
             </Card>
             <Card title="Shortcuts">
               <dl>

@@ -83,7 +83,7 @@ async def acp_call(
                 error = message["error"] if isinstance(message["error"], dict) else {}
                 data = error.get("data") if isinstance(error.get("data"), dict) else {}
                 details = " ".join(str(data.get("details") or "").split())[:200]
-                raise AcpError(f"kiro-cli rejected the request: {details}" if details else "kiro-cli rejected the request.", status_code=502)
+                raise AcpError(f"kiro-cli rejected the request: {details}" if details else "kiro-cli rejected the request. If this board is not signed in to Kiro, sign in and retry.", status_code=502)
             result = message.get("result")
             return result if isinstance(result, dict) else {}
 

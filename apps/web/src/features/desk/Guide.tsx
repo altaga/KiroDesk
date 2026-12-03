@@ -48,8 +48,15 @@ export const GLOSSARY: Array<{ term: string; meaning: string }> = [
   { term: "Memory", meaning: "Preferences and project facts persisted across chats." },
   { term: "Workflow", meaning: "Multi-step agent pipeline defined in .kiro/workflows." },
   { term: "Approval", meaning: "Interactive confirmation before modifying files or running shell commands." },
-  { term: "Engine", meaning: "Auto routes light queries locally (0 cr) and heavy tasks to Kiro CLI." },
 ];
+
+/** Local routing exists only on boards that offer on-board inference. */
+const engineEntry = (localInference: boolean) => ({
+  term: "Engine",
+  meaning: localInference
+    ? "Auto routes light queries locally (0 cr) and heavy tasks to Kiro CLI."
+    : "Every turn on this board runs on Kiro CLI.",
+});
 
 interface CardsProps {
   onApply: (id: CapabilityId) => void;
@@ -91,10 +98,10 @@ export function CapabilityCards({ onApply, disabled, compact }: CardsProps) {
   );
 }
 
-export function Glossary() {
+export function Glossary({ localInference }: { localInference: boolean }) {
   return (
     <dl className="kd-glossary">
-      {GLOSSARY.map((g) => (
+      {[...GLOSSARY, engineEntry(localInference)].map((g) => (
         <div key={g.term}>
           <dt>{g.term}</dt>
           <dd>{g.meaning}</dd>
