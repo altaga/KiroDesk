@@ -10,6 +10,8 @@ Always answer and write in English: the product, its specs and its reports are E
 
 ## 1. Repository map
 
+Reading order: this file, then [apps/README.md](./apps/README.md) (code and enforcement points), then [.kiro/README.md](./.kiro/README.md) (specs with progress, steering, agents, hooks, workflows). Other indexes: [docs](./docs/README.md), [scripts](./scripts/README.md), [software](./software/README.md).
+
 | Path | Role |
 |---|---|
 | `apps/web` | Next.js 15 cockpit and same-origin BFF (`/api/desk/*`) |
@@ -24,6 +26,7 @@ Always answer and write in English: the product, its specs and its reports are E
 | `powers/kirodesk-board` | Kiro Power with the board MCP and `board-triage` skill |
 | `.kiro` | `specs`, `steering`, `agents`, `hooks`, `skills`, `workflows`, `settings` |
 | `docs` | Edge notes, brand, Kiro tooling research, README images |
+| `scripts` | Owner creation, board update and sync, sandbox setup, brand rendering |
 
 ---
 

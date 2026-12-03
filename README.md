@@ -24,6 +24,19 @@ The screen above is the cockpit talking to a real node, and every figure in the 
 - **KIRO POWER:** [`powers/kirodesk-board`](./powers/kirodesk-board/)
 - **FOR AI AGENTS:** [AGENTS.md](./AGENTS.md)
 
+## 🧭 For judges
+
+If you have a few minutes, follow the table from top to bottom. Each row ends in committed code or a document you can open here.
+
+| You want to check | Open |
+|---|---|
+| How Kiro was used to build it | [Kiro workspace index](./.kiro/README.md) |
+| How the product drives Kiro | [Edge Kiro engine](./apps/api/app/kiro/) and [Built with Kiro](#built-with-kiro-around-kiro) |
+| That control of a board is safe | [Safety in layers](#safety-in-layers) and [where the checks live](./apps/README.md#where-the-checks-live) |
+| What is verified and what is not | [Working now](#working-now) and [Roadmap](#roadmap) |
+
+The idea behind it is short: [the problem](#the-problem), then [what leaves the board](#what-leaves-the-board).
+
 ## KiroDesk in 30 seconds
 
 | 1. Sign in | 2. Pick a board | 3. Ask Kiro |
@@ -93,7 +106,7 @@ sudo -u kirodesk /opt/kiro-desk/.venv/bin/python /opt/kiro-desk/apps/board-agent
 sudo systemctl enable --now kirodesk-agent
 ```
 
-Get the `KD-XXXX-XXXX` code from **Boards, Add board** in the cockpit (valid 15 minutes). Then sign in to Kiro from the board panel. The folder [`software`](./software/) has no pre-built OS images: you flash the stock OS and the installer turns it into a node. To update a node, pull the repository and run the same install step again; it keeps your pairing and Kiro login.
+Get the `KD-XXXX-XXXX` code from **Boards, Add board** in the cockpit (valid 15 minutes). Then sign in to Kiro from the board panel. The folder [`software`](./software/) has no pre-built OS images: you flash the stock OS and the installer turns it into a node. The installer has not yet been run on physical Pi or Jetson hardware; Docker on x86_64 is the proven route. To update a node, pull the repository and run the same install step again; it keeps your pairing and Kiro login.
 
 ## Each board has its own Kiro account
 
@@ -259,6 +272,7 @@ Each plane has its own folder, so a claim above can be traced to its source.
 
 | Path | What it holds |
 |---|---|
+| [`apps`](./apps/README.md) | Index of all applications and where each check lives |
 | [`apps/web`](./apps/web/) | Cockpit and backend-for-frontend |
 | [`apps/cloud`](./apps/cloud/) | Cloud Relay and Cloud DB migrations |
 | [`apps/api`](./apps/api/), [`apps/board-agent`](./apps/board-agent/) | Edge service and outbound agent |
@@ -266,6 +280,7 @@ Each plane has its own folder, so a claim above can be traced to its source.
 | [`software`](./software/) | Home-node tutorials (Jetson, Raspberry Pi, Docker) and the aarch64 installer |
 | [`apps/board-mcp`](./apps/board-mcp/), [`powers`](./powers/) | Board telemetry MCP server and Kiro Power |
 | [`docs`](./docs/) | [Edge notes](./docs/EDGE_SETUP.md), [brand](./docs/BRAND.md), [Kiro tooling research](./docs/KIRO_TOOLS.md) |
+| [`.kiro`](./.kiro/README.md), [`scripts`](./scripts/README.md) | Kiro workspace and maintenance scripts |
 
 ## Third-party technology
 

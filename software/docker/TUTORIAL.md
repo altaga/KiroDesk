@@ -15,7 +15,7 @@ The container has no Ollama. Unless the host exposes a GPU (`KIRODESK_LOCAL_INFE
 ## 1. Get the code
 
 ```bash
-git clone https://github.com/<owner>/KiroDesk.git
+git clone https://github.com/altaga/KiroDesk.git
 cd KiroDesk/apps/board-node
 ```
 
@@ -54,7 +54,7 @@ docker build -f apps/board-node/Dockerfile -t kirodesk-node .
 
 ## 4. Sign in to Kiro
 
-In the cockpit open the board, then **Board panel, Kiro account**, and follow the device flow. The session lives in `/data/home` on the volume and survives restarts and upgrades.
+In the cockpit select the board and press **Sign in to Kiro**. **Sign in with Kiro** opens Kiro's own page; **Use AWS Builder ID or an organization** shows a code to confirm instead. The session lives in `/data/home` on the volume and survives restarts and upgrades.
 
 ## 5. Check it
 
@@ -79,6 +79,7 @@ docker run --rm -v kirodesk-data:/data -v "$PWD":/backup alpine tar czf /backup/
 |---|---|
 | `Set KIRODESK_OPERATOR_TOKEN` and the container exits | The variable is empty in `.env`. |
 | `Not paired yet` in the logs | `PAIRING_CODE` or `CLOUD_URL` is empty, or the code expired. Make a new code, set both, run `docker compose up -d`. |
+| `Kiro did not start the Google or GitHub sign-in` (seen with Docker Desktop on Windows) | Choose **Use AWS Builder ID or an organization**. |
 | Runs fail with the sandbox on | The host blocks user namespaces. Set `KIRO_SANDBOX=false` or allow `bwrap` on the host. |
 | Container killed | It hit the 3 GB limit. Give Docker more memory and raise `mem_limit` in `docker-compose.yml`. |
 

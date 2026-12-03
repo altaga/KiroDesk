@@ -13,6 +13,8 @@ Anyone can run their own KiroDesk node. Pick your hardware, follow its tutorial,
 - **Docker:** a real container image, built from [`apps/board-node/Dockerfile`](../apps/board-node/Dockerfile) with one command. No registry copy is published yet.
 - **Jetson and Raspberry Pi:** you flash the vendor's stock OS, then run [`install-node.sh`](install-node.sh). It turns that OS into a node. We do not ship a pre-built, flashable `.img`, because the OS images are several GB and each carries vendor licences.
 
+The installer has passed a syntax check but has not yet been run on a physical Raspberry Pi or Jetson. On x86_64, the Docker route builds the same node image the hosted evaluation node runs.
+
 ## What is in this folder
 
 | Path | Purpose |

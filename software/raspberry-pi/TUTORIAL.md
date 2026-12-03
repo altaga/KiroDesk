@@ -26,11 +26,9 @@ A Raspberry Pi has no GPU that Ollama can use, so every turn runs on Kiro (`kiro
 ```bash
 ssh <user>@<hostname>.local
 sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/<owner>/KiroDesk.git
+git clone https://github.com/altaga/KiroDesk.git
 cd KiroDesk
 ```
-
-Replace `<owner>` with the account that hosts the KiroDesk repository you use.
 
 ## 3. Install the node
 
@@ -40,7 +38,7 @@ sudo ./software/install-node.sh
 
 The script installs the packages, creates a `kirodesk` service user, installs `kiro-cli`, builds a Python virtual environment in `/opt/kiro-desk`, writes a random shared token into `/etc/kiro-desk/api.env` and `agent.env` (mode 600/640, never printed), and starts `kirodesk-api` on `127.0.0.1:8000`.
 
-Add `--sandbox` if you want Kiro's bubblewrap sandbox for shell commands. On Raspberry Pi OS Bookworm it needs no AppArmor change.
+Add `--sandbox` if you want Kiro's bubblewrap sandbox for shell commands. Before setting `KIRO_SANDBOX=true`, run the check in [`docs/EDGE_SETUP.md`](../../docs/EDGE_SETUP.md#local-sandbox-on-ubuntu-2404) on your board.
 
 ## 4. Pair with the cloud
 
@@ -56,7 +54,7 @@ sudo systemctl enable --now kirodesk-agent
 
 ## 5. Sign in to Kiro
 
-In the cockpit open the board, then **Board panel, Kiro account**, and follow the device flow. The session is stored on the Pi, in `/var/lib/kiro-desk`.
+In the cockpit select the board and press **Sign in to Kiro**. **Sign in with Kiro** opens Kiro's own page; **Use AWS Builder ID or an organization** shows a code to confirm instead. The session is stored on the Pi, in `/var/lib/kiro-desk`.
 
 ## 6. Check it
 

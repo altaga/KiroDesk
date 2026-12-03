@@ -31,7 +31,7 @@ sudo apt-get update && sudo apt-get upgrade -y
 
 ```bash
 sudo apt-get install -y git
-git clone https://github.com/<owner>/KiroDesk.git
+git clone https://github.com/altaga/KiroDesk.git
 cd KiroDesk
 ```
 
@@ -59,7 +59,7 @@ sudo systemctl enable --now kirodesk-agent
 
 ## 5. Sign in to Kiro
 
-Cockpit, board, **Board panel, Kiro account**, device flow. The session stays in `/var/lib/kiro-desk`.
+In the cockpit select the board and press **Sign in to Kiro**. **Sign in with Kiro** opens Kiro's own page; **Use AWS Builder ID or an organization** shows a code to confirm instead. The session stays in `/var/lib/kiro-desk`.
 
 ## 6. Check it
 

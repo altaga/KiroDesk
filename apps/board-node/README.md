@@ -12,8 +12,9 @@ docker compose up -d --build
 docker compose logs -f
 ```
 
-- Kiro login: no API key. Once the board is online, sign in from the cockpit (Board panel, Kiro account,
-  device flow). The session lives in `/data/home` on the volume and survives restarts and upgrades.
+- Kiro login: no API key. Once the board is online, select it in the cockpit and press **Sign in to Kiro**
+  (Kiro's own page, or a code for AWS Builder ID or an organization). The session lives in `/data/home`
+  on the volume and survives restarts and upgrades.
 - Pair once: in the cockpit choose "Add board", copy the code into `PAIRING_CODE`. The device token is
   saved on the `kirodesk-data` volume; afterwards `PAIRING_CODE` can be removed.
 - State (database, projects, audit trail, Kiro login) lives in the volume at `/data`.

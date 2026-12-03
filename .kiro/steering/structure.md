@@ -5,7 +5,7 @@ inclusion: always
 
 ```text
 KiroDesk/
-├── .kiro/
+├── .kiro/                    # Index: .kiro/README.md
 │   ├── agents/               # Custom agents (kd-*, wf-* used by workflows); kd-gen-* are generated, never committed
 │   ├── hooks/                # Workspace hooks (v1 JSON) and their Python scripts (agents must not edit)
 │   ├── settings/             # mcp.json (board MCP server) and cli.json (workflows on)
@@ -41,18 +41,21 @@ KiroDesk/
 │           ├── features/     # desk, boards (wizard, Kiro sign-in), files (explorer, preview),
 │           │                 # agents, assets, mcp, memory, projects, auth
 │           └── lib/          # bff.ts (allow-list, role checks), auth, meter, board, types
-├── docs/                     # Edge setup, Kiro tools reference, brand, onboarding notes
+├── docs/                     # Edge setup, Kiro tools reference, brand, README images
 ├── packages/
 │   └── shared/               # @kiro-desk/shared API types and client
 ├── powers/                   # kirodesk-board Power for Kiro IDE and CLI users
 ├── scripts/                  # update-board.ps1, sync-kiro-to-board.ps1, owner creation,
 │                             # sandbox setup, brand rendering
+├── software/                 # Home-node tutorials, install-node.sh and systemd units
 ├── LICENSE                   # MIT License
 ├── package.json              # Root workspace scripts
 └── README.md
 ```
 
 Private, git-ignored files at the root (`demo.md`, `demo-app/`, `context.md`, `PrivateRules/`, `.e2e/`) are never committed or quoted in product copy.
+
+`apps/`, `docs/`, `scripts/`, `software/` and `.kiro/` each have a `README.md` index. Update the index when you add, rename or remove an item it lists, including spec task counts.
 
 ## Module Ownership Rules
 
