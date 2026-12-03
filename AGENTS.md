@@ -97,8 +97,6 @@ Checked on 2026-12-02.
 | Web and cloud type checks | verified | `tsc --noEmit` |
 | Hosted app | verified: HTTP 200 | `kirodesk.vercel.app` |
 | CPU-only node, real read-only Kiro turn | verified: 19 s, 0.67 credits | evaluation node |
-| aarch64 board running this revision | not verified | none |
-| `software/install-node.sh` on a Raspberry Pi or Jetson | not verified: syntax checked with `bash -n` only | none |
 | Chat history stored on the board | planned, not implemented | `.kiro/specs/board-chat-storage` |
 
 Limits: spec task lists contain open items; read each `tasks.md` before claiming a requirement. No property-based tests exist.

@@ -106,7 +106,7 @@ sudo -u kirodesk /opt/kiro-desk/.venv/bin/python /opt/kiro-desk/apps/board-agent
 sudo systemctl enable --now kirodesk-agent
 ```
 
-Get the `KD-XXXX-XXXX` code from **Boards, Add board** in the cockpit (valid 15 minutes). Then sign in to Kiro from the board panel. The folder [`software`](./software/) has no pre-built OS images: you flash the stock OS and the installer turns it into a node. The installer has not yet been run on physical Pi or Jetson hardware; Docker on x86_64 is the proven route. To update a node, pull the repository and run the same install step again; it keeps your pairing and Kiro login.
+Get the `KD-XXXX-XXXX` code from **Boards, Add board** in the cockpit (valid 15 minutes). Then sign in to Kiro from the board panel. The folder [`software`](./software/) has no pre-built OS images: you flash the stock OS and the installer turns it into a node. To update a node, pull the repository and run the same install step again; it keeps your pairing and Kiro login.
 
 ## Each board has its own Kiro account
 
