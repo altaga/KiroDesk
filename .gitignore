@@ -14,8 +14,8 @@ context.md
 secrets.env
 .dev.vars
 
-# Kiro: local audit trail written by .kiro/hooks/audit.py
-.kiro/audit/
+# Local agent audit log
+tools.jsonl
 
 # Python
 .venv/
