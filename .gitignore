@@ -48,3 +48,6 @@ Thumbs.db
 
 # Local e2e environment: generated test credentials (never versioned)
 .e2e/
+
+# TypeScript incremental build info
+*.tsbuildinfo
