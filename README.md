@@ -9,7 +9,7 @@
 
 KiroDesk runs Kiro on hardware you own and lets you drive it from your phone or any browser. Your repositories, specs and keys stay on the board, which only dials out, so it needs no open ports and no VPN.
 
-It extends Kiro rather than replacing it. Kiro's cloud agents run in Kiro's cloud; KiroDesk adds the same Kiro on a machine you own, with no KiroDesk subscription. See [Extending Kiro](#extending-kiro-not-replacing-it).
+It extends Kiro rather than replacing it. Kiro's cloud agents run in Kiro's cloud; KiroDesk adds a way to drive the same Kiro on a machine you own, with no KiroDesk subscription. See [Extending Kiro](#extending-kiro-not-replacing-it).
 
 **Humans:** this README. **AI agents:** read [AGENTS.md](./AGENTS.md).
 
@@ -67,23 +67,23 @@ Developers want agents, but not at the price of control over their code. In the 
 
 ## Extending Kiro, not replacing it
 
-Kiro already offers several ways to work: the IDE, the CLI, [Kiro Crew](https://kiro.dev) (an open-source AI workspace) and Kiro Web, which delegates tasks to Kiro running in the cloud. KiroDesk does not compete with them. It adds what they do not cover, for people who want Kiro on their own hardware.
+Kiro already offers several ways to work: the IDE, the CLI, [Kiro Crew](https://kiro.dev/crew/) (an open-source AI workspace) and Kiro Web, which delegates tasks to Kiro running in the cloud. KiroDesk does not compete with them. It focuses on one case: driving Kiro on your own board from any browser, with team access and approvals.
 
 | | Kiro Web (Kiro's cloud) | KiroDesk (your board) |
 |---|---|---|
 | Where the agent runs | In Kiro's cloud sandbox | On a machine you own |
 | Where the workspace lives | In the cloud session | On the board: code, specs, keys and `.kiro/` |
 | Plan needed | Pro, Pro+, Pro Max or Power ([Kiro docs](https://kiro.dev/docs/web/)) | None for KiroDesk itself. A free Kiro account can be signed in on the board |
-| Reaches your own hardware | No | Yes: the `board` MCP gives Kiro live telemetry, services and logs |
-| How you control it | Browser at app.kiro.dev | Phone or any browser, through an outbound-only relay, with an approval for every write and shell command |
-| Best at | Pull requests and delegated tasks without hardware of your own | Keeping the work on your machine and letting Kiro operate it |
+| Reading your own hardware | Not built in: tasks run in a managed sandbox | The `board` MCP gives Kiro live telemetry, services and logs |
+| How you control it | Browser at app.kiro.dev | Phone or any browser, through an outbound-only relay, with an approval queue for the writes and shell commands Kiro asks for |
+| Best at | Pull requests and delegated tasks without hardware of your own | Keeping the work on your machine and letting Kiro inspect it |
 
 What you add on top of Kiro with KiroDesk:
 
 - Your code, specs, keys and `.kiro/` stay on your own machine.
-- Kiro can see and operate the device it runs on.
+- Kiro can read the device it runs on: telemetry, services and logs.
 - No inbound port, no VPN and no KiroDesk subscription. KiroDesk sets no credit limit of its own; the Kiro account signed in on the board pays, and that plan's limit applies. The Kiro Free tier has 50 credits ([Kiro billing](https://kiro.dev/docs/billing/)), so heavy work will need a paid plan.
-- Every write and shell command waits for your approval, behind guard hooks.
+- Writes and shell commands that Kiro asks for wait for your approval, behind guard hooks. Shell approvals stay off until the board's owner turns them on.
 - On a board with a GPU, light questions can run on a local model for zero credits.
 
 You still need a board or a machine with Docker, and a cloud to pair with. Prompts and the files Kiro reads still go to Kiro's models (see [What leaves the board](#what-leaves-the-board)).
