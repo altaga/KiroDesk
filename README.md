@@ -17,7 +17,7 @@ It extends Kiro rather than replacing it. Kiro's cloud agents run in Kiro's clou
   <img src="docs/images/cockpit-home.png" alt="KiroDesk cockpit connected to a board, showing online status, CPU load, memory, free disk, spec progress and four starting actions" width="100%">
 </p>
 
-The screen above is the cockpit talking to a real node, and every figure in the status row was read from it. All captures in this page were taken on 2026-12-02 from a node container on a development machine with no Kiro account signed in yet, hence the sign-in banner.
+The screen above is the cockpit talking to a real node, and every figure in the status row was read from it. All screen captures in this page were taken on 2026-12-02 from a node container on a development machine with no Kiro account signed in yet, hence the sign-in banner.
 
 ## 🔗 Fast Links
 
@@ -90,7 +90,13 @@ You still need a board or a machine with Docker, and a cloud to pair with. Promp
 
 ## Your boards
 
-A board is any machine of yours that runs the KiroDesk node. The board list shows which ones are online, and each board has its own projects.
+A board is any machine of yours that runs the KiroDesk node. It can be a small computer that sits on your desk, while you work from another device.
+
+<p align="center">
+  <img src="docs/images/hardware.png" alt="Single-board computer in a blue enclosure with the KiroDesk mark, next to a laptop showing the KiroDesk sign-in page" width="100%">
+</p>
+
+The photo shows an enclosure carrying the KiroDesk mark beside a laptop on the hosted sign-in page. Inside the cockpit, the board list shows which boards are online, and each one has its own projects.
 
 <p align="center">
   <img src="docs/images/boards.png" alt="Board switcher open in the sidebar, showing one online board and its project selector" width="100%">
