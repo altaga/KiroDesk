@@ -17,7 +17,7 @@ It extends Kiro rather than replacing it. Kiro's cloud agents run in Kiro's clou
   <img src="docs/images/cockpit-home.png" alt="KiroDesk cockpit connected to a board, showing online status, CPU load, memory, free disk, spec progress and four starting actions" width="100%">
 </p>
 
-The screen above is the cockpit talking to a real node, and every figure in the status row was read from it. All screen captures in this page were taken on 2026-12-02 from a node container on a development machine with no Kiro account signed in yet, hence the sign-in banner.
+The screen above is the cockpit talking to a real node, and every figure in the status row was read from it. Unless noted otherwise, the screen captures in this page were taken on 2026-12-02 from a node container on a development machine with no Kiro account signed in yet, hence the sign-in banner.
 
 ## 🔗 Fast Links
 
@@ -210,6 +210,12 @@ You can browse the project, open a file, edit it, upload and download. The proje
 
 The same panel can show a web app that is running on the board's loopback address. That lets you check what Kiro built without exposing a port.
 
+<p align="center">
+  <img src="docs/images/demo-fix.png" alt="Before and after of a React app in the KiroDesk app preview: a crashed dashboard with a TypeError, then the working dashboard after Kiro fixed it" width="100%">
+</p>
+
+This pair is composed from frames of the demo on a board named KiroFriend, not from the node container. The preview first shows the dashboard crashed on a `TypeError`, then drawing again after Kiro's fix.
+
 ## Teams
 
 Owners invite people with single-use codes and decide which boards each person can use. A member who asks for another board receives `404`.
@@ -289,7 +295,7 @@ The table lists what was checked on 2026-12-02 and where the evidence lives. Any
 |---|---|
 | Hosted app and an online CPU-only cloud node | [Live app](https://kirodesk.vercel.app) |
 | A real Kiro turn on that node using file reads only | Run on the node: 19 s, 0.67 credits |
-| Cockpit screens in this page | Captured from a real node container |
+| Cockpit screens in this page | Captured from a real node container; the before-and-after pair comes from the demo |
 | Edge API and board agent tests | 269 passed, 3 skipped ([`apps/api/tests`](./apps/api/tests/)) |
 | Web and Cloud Relay type checks | Both clean |
 
