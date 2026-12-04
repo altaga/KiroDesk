@@ -6,6 +6,8 @@ demo.md
 demo-app/
 # Private project context notes
 context.md
+# Private promo images (diagram, banner, logo)
+promo/
 
 # Environment variables and secrets
 .env
